@@ -1,0 +1,8 @@
+/// `echo`, as an example of a tool built with the kit.
+Package {
+    name: "becho"
+    src: "."
+    entry: "becho.main"
+    deps: [Dep { name: "bkit", source: .Path { path: "../kit" }, allow_ffi: true }]
+    ffi: Ffi {}
+}
