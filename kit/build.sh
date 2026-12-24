@@ -4,7 +4,7 @@
 #   build.sh OUT FOLDER ENTRY      for example: kit/build.sh ./bed . bed.main
 #   KEEP_CACHE=1   keeps Blood's block cache. Needed with threads: musl's allocator has one lock.
 #   QUICK=1        links without LTO, for trying things out
-# Needs blood 0.0.19, clang 16 or newer, lld and musl-dev (musl-tools on Ubuntu). A package with C
+# Needs blood 0.0.22, clang 16 or newer, lld and musl-dev (musl-tools on Ubuntu). A package with C
 # sources isn't supported.
 set -eu
 [ $# -eq 3 ] || { sed -n '4,6p' "$0" >&2; exit 2; }

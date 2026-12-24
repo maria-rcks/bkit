@@ -1,5 +1,5 @@
 /// The kit, and an example that uses it as a tool's repository does.
 Workspace {
     members: ["kit", "example"]
-    toolchain: "0.0.19"
+    toolchain: "0.0.22"
 }
