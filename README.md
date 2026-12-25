@@ -9,10 +9,10 @@ What the Blood tools have in common, written in [Blood](https://blood-lang.org):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/numbers-dark.svg">
-  <img src="docs/numbers-light.svg" alt="One call of echo: bkit 127 µs, GNU echo 290 µs." width="760">
+  <img src="docs/numbers-light.svg" alt="One call of echo: bkit 118 µs, GNU echo 339 µs." width="760">
 </picture>
 
-One call of an `echo` that is built with it, on a virtual machine. A call that is handed over takes 383 µs, so a tool has to answer its common calls itself. [All numbers](docs/numbers.md)
+On a virtual machine, the example runs `echo hello world` in 118 µs. It handles `-n` itself in 122 µs. A call with `-e` goes to GNU echo and takes 456 µs. [All numbers](docs/numbers.md)
 
 ## Build
 
@@ -21,7 +21,7 @@ One call of an `echo` that is built with it, on a virtual machine. A call that i
 cd ../mytool && kit/build.sh ./mytool . mytool.main
 ```
 
-[example/](example) is a complete tool in 25 lines.
+[example/](example) is a complete tool in 23 lines.
 
 [In detail](docs/guide.md)
 

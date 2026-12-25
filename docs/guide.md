@@ -7,7 +7,7 @@ bkit holds the two things they all need:
 - **Becoming the original.** The process turns into the original program, with the same words, folder, environment and open files. `BLOOD_TOOLS_OFF=1` sends every call there.
 - **Builds that start fast.** One script links a small static Linux binary, another builds for Apple silicon.
 
-On a virtual machine, an `echo` built with it takes 127 µs per call where GNU's takes 290. A call handed over takes 383, so a tool has to answer its common calls itself to be worth using.
+The [example](../example) handles plain words and a single leading `-n`. If the next word starts with a dash, it leaves the whole call to the original. [Startup and size measurements](numbers.md)
 
 ## Use it in a tool
 
@@ -31,7 +31,7 @@ and name it in the tool's `package.blood`:
 deps: [Dep { name: "bkit", allow_ffi: true }]
 ```
 
-Then build with `kit/build.sh ./mytool . mytool.main`. [example/](../example) is a complete tool in 25 lines.
+Then build with `kit/build.sh ./mytool . mytool.main`. [example/](../example) is a complete tool in 23 lines.
 
 The library alone also works as a Git dependency: `source: .Git { url: "...", tag: "v0.1.0", path: "kit" }`, with `caps: [.Env, .Fs, .Process, .Stdio]`.
 
@@ -53,7 +53,7 @@ The library alone also works as a Git dependency: `source: .Git { url: "...", ta
 
 Set `KEEP_CACHE=1` for a tool with threads, because musl's allocator is slow there. musl also words some errors differently from glibc, knows only the C and UTF-8 locales, and ignores `nsswitch.conf` when it looks up host names. A tool that needs host names should be built with plain `blood build`.
 
-The script changes one number in the code Blood emits. It is tied to Blood 0.0.22 and stops if that number has moved.
+The Linux build sets the initialized and no-cache bits when the runtime reads its flags. This lets LLVM remove the environment probe and keeps the other bits intact. The build stops if it cannot find that read. It also reduces function alignment from 64 to 16 bytes and lets lld fold identical functions where their addresses do not matter.
 
 You need Blood 0.0.22, clang 16 or newer, lld, and musl's development files (`musl-tools` on Debian and Ubuntu). A Mac needs only clang.
 
