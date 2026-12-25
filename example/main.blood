@@ -1,4 +1,4 @@
-/// `echo` for plain words. A first word with a leading `-` may be an option, so it goes to the original.
+/// Plain echo and a single -n. Leave other options and combinations to the original.
 namespace becho
 
 pub fn main() -> u8 {
@@ -7,15 +7,17 @@ pub fn main() -> u8 {
 
 priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = bkit.words()
-    let plain = args.len() == 0 || args[0].len() == 0 || args[0].view_of()[0] != '-'
+    let no_newline = args.len() > 0 && args[0].len() == 2 && args[0].view_of()[0] == '-' && args[0].view_of()[1] == 'n'
+    let first: u64 = if no_newline { 1 } else { 0 }
+    let plain = args.len() == first || args[first].len() == 0 || args[first].view_of()[0] != '-'
     if !plain || bkit.switched_off() || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }
     let out = std.bytes.Bytes.new()
-    for i in 0..args.len() {
-        if i > 0 { out.push_byte(' ') }
+    for i in first..args.len() {
+        if i > first { out.push_byte(' ') }
         out.push_bytes(args[i])
     }
-    out.push_byte('\n')
+    if !no_newline { out.push_byte('\n') }
     try { std.sys.Stdio.write_out(out)?; 0 } catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("echo: write error"); 1 } }
 }
