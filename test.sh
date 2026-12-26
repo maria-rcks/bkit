@@ -1,8 +1,14 @@
 #!/bin/bash
-# Build the example and check what the kit promises. Run it on a Linux machine you can throw away: it
-# puts a program into /usr/local/bin for a moment. Needs what kit/build.sh needs, and strace.
+# Build and test the example in a private directory. Needs kit/build.sh prerequisites and strace.
 set -u
-cd "$(dirname "$0")" || exit; t=$(mktemp -d); trap 'rm -rf "$t"; sudo rm -f /usr/local/bin/bkit-echo' EXIT; bad=0
+export TMPDIR="$(realpath -e "${TMPDIR:-/tmp}")"
+[ -n "$TMPDIR" ] || exit 1
+cd "$(dirname "$0")" || exit
+t=$(mktemp -d) || exit 1
+trap 'rm -rf "$t"' EXIT
+mkdir "$t/src" && cp -r kit example workspace.blood "$t/src/" && cd "$t/src" || exit 1
+unset BLOOD_ECHO_ORIGINAL BLOOD_TOOLS_OFF POSIXLY_CORRECT
+bad=0
 is() { if [ "$2" = "$3" ]; then echo "ok    $1"; else echo "FAIL  $1"; printf '  want %q\n  got  %q\n' "$3" "$2"; bad=1; fi; }
 (kit/build.sh "$t/echo" example becho.main 2>&1; KEEP_CACHE=1 QUICK=1 kit/build.sh "$t/cached" example becho.main 2>&1) | grep -v "^warning\|emit-ir"
 [ -x "$t/echo" ] && [ -x "$t/cached" ] || { echo "FAIL  the build"; exit 1; }
@@ -26,10 +32,11 @@ is "an original that can't run" "$(BLOOD_ECHO_ORIGINAL=/etc/passwd "$e" -n x 2>&
 is "same status" "$("$e" --help > /dev/full 2>&1; echo $?)" "$("$o" --help > /dev/full 2>&1; echo $?)"
 is "the build with threads works too" "$("$t/cached" a; "$t/cached" -n b)" "a
 b"
-# A tool whose only installed "original" is itself must say so instead of starting itself for ever.
-sed 's/new("echo"/new("bkit-echo"/' example/main.blood > "$t/main"; cp -r . "$t/copy"; cp "$t/main" "$t/copy/example/main.blood"
-QUICK=1 "$t/copy/kit/build.sh" "$t/self" "$t/copy/example" becho.main 2>&1 | grep -v "^warning\|emit-ir"; sudo cp "$t/self" /usr/local/bin/bkit-echo
-is "never starts itself" "$(timeout 5 /usr/local/bin/bkit-echo -n x 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+# Search only the private working directory, where the sole candidate is the running binary.
+sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
+QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
+[ -x "$t/bkit-echo" ] || exit 1
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -n x 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 if command -v qemu-x86_64 > /dev/null; then # what a processor without AVX2 does
   is "an old processor gets the original" "$(qemu-x86_64 -cpu Nehalem -strace "$e" a 2>&1 | grep -c 'execve("/usr/bin/echo"')" 1

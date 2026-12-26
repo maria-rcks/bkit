@@ -67,4 +67,4 @@ The example workspace pins Blood 0.0.22. To use a local 0.0.23 compiler, run `BL
 
 ## Test
 
-`./test.sh` builds the example and checks all of the above on Linux. Run it on a machine you can throw away: it puts a program into `/usr/local/bin` for a moment.
+Run `./test.sh` as a regular user on Linux with the build prerequisites and `strace` available. With a local Blood 0.0.23 compiler, use `BLOOD_TOOLCHAIN=local ./test.sh`. The script builds a temporary copy under `$TMPDIR` (default `/tmp`). For the self-reference check, the copy searches only its working directory, which contains the test binary. Nothing is installed. The script removes its temporary directory on exit.
