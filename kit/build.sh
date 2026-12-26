@@ -22,9 +22,17 @@ if [ -z "${KEEP_CACHE:-}" ]; then
   sed -i '/^@__blood_rt_tls = /s/{ i64 4294967296, /{ i64 6979321856, /' "$w"/ir/*-rt.ll
 fi
 mkdir "$w/o"
+# Runs first as __wrap_main (baseline x86-64, no AVX/SSE) and hands over to the original without AVX2.
+cp -r "$kit/start" "$w/start"
+(cd "$w/start" && BLOOD_CPU=-march=x86-64 blood build bkit_start.main --emit ir -o "$w/start_ir") &
+start_pid=$!
 ls "$w"/ir/*.ll | xargs -P "$(nproc)" -I{} sh -c 'clang -c '"$cflags $lto"' "$1" -o "$2/$(basename "$1").o"' _ {} "$w/o"
-# Runs first and hands over to the original on a processor without AVX2.
-clang -c -O2 -march=x86-64 -mno-sse -ffreestanding -fno-stack-protector -fno-pic -fno-jump-tables "$kit/start.c" -o "$w/o/start.o"
+wait "$start_pid"
+start_ll=$(grep -l 'define.*@__wrap_main' "$w"/start_ir/*.ll)
+sed -i 's/^define hidden fastcc /define internal fastcc /' "$start_ll"
+base_flags="-O2 -march=x86-64 -mno-sse -fno-stack-protector -fno-pic -fno-jump-tables -ffunction-sections -fdata-sections"
+clang -c $base_flags -Wno-override-module "$start_ll" -o "$w/o/start-blood.o"
+clang -c $base_flags -ffreestanding "$kit/start.c" -o "$w/o/start-cpuid.o"
 m=${MUSL:-/usr/lib/x86_64-linux-musl}
 clang -O2 -march=x86-64-v3 $lto -fuse-ld=lld -static -nostdlib -Wl,--gc-sections -Wl,-O2 -Wl,-s -Wl,--build-id=none \
-  -Wl,-z,norelro -Wl,-z,noseparate-code -Wl,-e,kit_start "$m/crt1.o" "$m/crti.o" "$w"/o/*.o "$m/libc.a" "$(clang --print-libgcc-file-name)" "$m/crtn.o" -o "$out"
+  -Wl,-z,norelro -Wl,-z,noseparate-code -Wl,--wrap=main "$m/crt1.o" "$m/crti.o" "$w"/o/*.o "$m/libc.a" "$(clang --print-libgcc-file-name)" "$m/crtn.o" -o "$out"

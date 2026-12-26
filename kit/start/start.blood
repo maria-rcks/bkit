@@ -1,0 +1,104 @@
+/// Startup gate for static Linux x86-64-v3 binaries, built for baseline x86-64.
+/// Runs as `__wrap_main` after musl's baseline `_start` / `__libc_start_main` initializes TLS,
+/// `environ`, and `auxv`, and before any AVX2-tuned tool code executes.
+namespace bkit_start
+
+extern service StartSys {
+    fn has_avx2() -> i32 = "kit_has_avx2";
+    fn real_main(argc: i32, argv: u64, envp: u64) -> i32 = "__real_main";
+    fn getauxval(kind: u64) -> u64 = "getauxval";
+    fn strrchr(s: u64, c: i32) -> u64 = "strrchr";
+    fn read_u64(@ptr mut dst: [u64], src: u64, n: u64) -> u64 = "memcpy";
+    fn copy_cstr(@ptr mut dst: [u8], src: u64, stop: i32, n: u64) -> u64 = "memccpy";
+    fn execve(@ptr path: [u8], argv: u64, envp: u64) -> i32 = "execve";
+    fn write_fd(fd: i32, buf: [u8]) -> i64 = "write";
+    fn exit_now(code: i32) = "_exit";
+}
+
+@overflow(wrap)
+priv fn basename_addr(s: u64) -> u64 needs { StartSys } {
+    if s == 0u64 { return 0u64 }
+    let slash = StartSys.strrchr(s, 47i32)
+    if slash == 0u64 { s } else { slash + 1u64 }
+}
+
+@overflow(wrap)
+priv fn dir_bytes(idx: u64) -> [u8] {
+    if idx == 0u64 {
+        "/usr/bin/"
+    } else if idx == 1u64 {
+        "/bin/"
+    } else if idx == 2u64 {
+        "/usr/sbin/"
+    } else {
+        "/sbin/"
+    }
+}
+
+@overflow(wrap)
+priv fn try_name(base: u64, argv: u64, envp: u64) needs { StartSys } {
+    let name_buf: [u8; 300] = [0u8; 300]
+    let has_name = base != 0u64
+    if has_name {
+        let _ = StartSys.copy_cstr(mut name_buf, base, 0i32, 299u64)
+        name_buf[299] = 0u8
+    }
+    let buf: [u8; 300] = [0u8; 300]
+    let d: u64 = 0u64
+    while d < 4u64 {
+        let dir = dir_bytes(d)
+        let dlen = dir.len()
+        let n: u64 = 0u64
+        while n < dlen && n < 299u64 {
+            buf[n] = dir[n]
+            n = n + 1u64
+        }
+        if has_name {
+            let j: u64 = 0u64
+            while n < 299u64 && j < 299u64 {
+                let ch = name_buf[j]
+                if ch == 0u8 { break }
+                buf[n] = ch
+                n = n + 1u64
+                j = j + 1u64
+            }
+        }
+        if n < 300u64 {
+            buf[n] = 0u8
+        }
+        let _ = StartSys.execve(buf, argv, envp)
+        d = d + 1u64
+    }
+}
+
+@cold
+@overflow(wrap)
+priv fn fallback_exec(argc: i32, argv: u64, envp: u64) -> i32 needs { StartSys } {
+    // AT_EXECFN (31) knows the tool even when invoked under another argv[0]; then try argv[0].
+    let execfn = StartSys.getauxval(31u64)
+    let argv0_slot: [u64; 1] = [0u64]
+    if argc > 0i32 && argv != 0u64 {
+        let _ = StartSys.read_u64(mut argv0_slot, argv, 8u64)
+    }
+    try_name(basename_addr(execfn), argv, envp)
+    try_name(basename_addr(argv0_slot[0]), argv, envp)
+    let _ = StartSys.write_fd(2i32, "this processor lacks AVX2, and the original is missing\n")
+    StartSys.exit_now(127i32)
+    127i32
+}
+
+@overflow(wrap)
+@c_fn("__wrap_main", signal_safe: true)
+pub fn wrap_main(argc: i32, argv: u64, envp: u64) -> i32 needs { StartSys } {
+    if StartSys.has_avx2() != 0i32 {
+        return StartSys.real_main(argc, argv, envp)
+    }
+    fallback_exec(argc, argv, envp)
+}
+
+pub fn main() -> u8 {
+    provide { StartSys } {
+        let _ = wrap_main(0i32, 0u64, 0u64)
+    }
+    0u8
+}

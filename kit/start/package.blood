@@ -1,0 +1,21 @@
+/// Linux startup gate compiled for baseline x86-64: runs before the AVX2-tuned tool and hands over
+/// to the original on processors lacking AVX2.
+Package {
+    name: "bkit_start"
+    src: "."
+    entry: "bkit_start.main"
+    ffi: Ffi {
+        symbols: [
+            "__wrap_main",
+            "__real_main",
+            "kit_has_avx2",
+            "getauxval",
+            "strrchr",
+            "memcpy",
+            "memccpy",
+            "execve",
+            "write",
+            "_exit"
+        ]
+    }
+}

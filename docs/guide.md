@@ -49,7 +49,7 @@ The library alone also works as a Git dependency: `source: .Git { url: "...", ta
 | static, on musl, with full LTO | no loader and no relocation, so far fewer page faults |
 | no block cache | Blood's allocator otherwise reads `/proc/self/environ` and maps 2 MiB at every start |
 | no crash reporter | it costs seven system calls per start. A crash still ends the program, but prints no trace |
-| `start.c` runs first | the binary needs AVX2. On a processor without it, the original runs |
+| `start/start.blood` + `start.c` run first | the binary needs AVX2. On a processor without it, the original runs |
 
 Set `KEEP_CACHE=1` for a tool with threads, because musl's allocator is slow there. musl also words some errors differently from glibc, knows only the C and UTF-8 locales, and ignores `nsswitch.conf` when it looks up host names. A tool that needs host names should be built with plain `blood build`.
 
