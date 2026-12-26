@@ -7,7 +7,7 @@ bkit holds the two things they all need:
 - **Becoming the original.** The process turns into the original program, with the same words, folder, environment and open files. `BLOOD_TOOLS_OFF=1` sends every call there.
 - **Builds that start fast.** One script links a small static Linux binary, another builds for Apple silicon.
 
-On a virtual machine, an `echo` built with it takes 127 µs per call where GNU's takes 290. A call handed over takes 383, so a tool has to answer its common calls itself to be worth using.
+On a Linux x86-64 virtual machine, an `echo` built with it takes 182 µs per call where GNU's takes 433 µs and BusyBox's takes 324 µs. A call handed over takes 589 µs (slower than GNU's 439 µs), so a tool has to answer its common calls itself to be worth using. See [numbers.md](numbers.md).
 
 ## Use it in a tool
 
