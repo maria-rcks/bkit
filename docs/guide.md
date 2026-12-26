@@ -53,9 +53,11 @@ The library alone also works as a Git dependency: `source: .Git { url: "...", ta
 
 Set `KEEP_CACHE=1` for a tool with threads, because musl's allocator is slow there. musl also words some errors differently from glibc, knows only the C and UTF-8 locales, and ignores `nsswitch.conf` when it looks up host names. A tool that needs host names should be built with plain `blood build`.
 
-The script changes one number in the code Blood emits. It is tied to Blood 0.0.22 and stops if that number has moved.
+The script sets the cache flags in the first word of Blood's thread state. It stops if the layout or flags change.
 
-You need Blood 0.0.22, clang 16 or newer, lld, and musl's development files (`musl-tools` on Debian and Ubuntu). A Mac needs only clang.
+You need Blood 0.0.22 or 0.0.23, clang 16 or newer, lld, and musl's development files (`musl-tools` on Debian and Ubuntu). A Mac needs only clang.
+
+The example workspace pins Blood 0.0.22. To use a local 0.0.23 compiler, run `BLOOD_TOOLCHAIN=local kit/build.sh ./echo example becho.main`.
 
 ## Test
 
