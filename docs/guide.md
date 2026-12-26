@@ -35,12 +35,18 @@ Then build with `kit/build.sh ./mytool . mytool.main`. [example/](../example) is
 
 The library alone also works as a Git dependency: `source: .Git { url: "...", tag: "v0.1.0", path: "kit" }`, with `caps: [.Env, .Fs, .Process, .Stdio]`.
 
+Changes on main reach the example on rebuild. For a vendored tool, run `copy.sh` from the release tag containing the fix and rebuild the tool. For a Git dependency, update the tag and lockfile before rebuilding. The self-reference fix below is newer than `v0.1.0`.
+
+The bos build fetches bkit for its source inventory. Commands with their own startup and fallback code need the change in their own repositories. Fetching a newer bkit alone leaves those binaries unchanged.
+
 ## The rules for handing over
 
 1. **Decide before you read or write anything.** After that the original can't start fresh.
 2. When in doubt, hand over. The original's answer and its error messages are always right.
 3. Hand over when `streams_open` is false. With standard output closed, the next file you open would receive your output.
 4. Never install two copies of a tool into the folders `Original.new` searches. A tool recognises itself there, but not a second copy.
+
+If the absolute override names the running tool, even through a symlink or hard link, `Original.path` skips it and searches the usual folders. A missing or inaccessible absolute override still fails with status 126.
 
 ## What the Linux build does
 

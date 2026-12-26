@@ -18,6 +18,8 @@ is "BLOOD_TOOLS_OFF=1 turns it off" "$(BLOOD_TOOLS_OFF=1 ran "$e" a)" 1
 is "BLOOD_TOOLS_OFF=0 doesn't" "$(BLOOD_TOOLS_OFF=0 ran "$e" a)" 0
 is "a closed output is the original's" "$(ran bash -c '"$1" a >&-' _ "$e")" 1
 is "the variable picks the original" "$(BLOOD_ECHO_ORIGINAL=/usr/bin/printf "$e" -- %s x)" x
+ln "$e" "$t/alias"
+is "an override naming this binary falls through to the original" "$(BLOOD_ECHO_ORIGINAL="$t/alias" timeout 5 "$e" -n x; echo $?)" x0
 is "a relative path in the variable is ignored" "$(BLOOD_ECHO_ORIGINAL=printf "$e" -n x)" x
 is "an original that can't run" "$(BLOOD_ECHO_ORIGINAL=/etc/passwd "$e" -n x 2>&1; echo $?)" "echo: cannot run /etc/passwd: Permission denied
 126"

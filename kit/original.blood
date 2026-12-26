@@ -45,8 +45,11 @@ priv fn file_id(path: str) -> Option<std.sys.FileId> needs { std.sys.Fs } {
 /// The original's absolute path. A candidate that is this very program is passed over, so a tool
 /// installed under its original's name never starts itself.
 pub fn Original.path(o: Original) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    if std.sys.Env.var(o.variable) is .Some(p) && p.starts_with("/") { return .Some(p.clone()) }
     let own: Option<std.sys.FileId> = try { file_id(std.sys.Process.self_path()?) } catch { std.sys.IoError { .. } => .None }
+    if std.sys.Env.var(o.variable) is .Some(p) && p.starts_with("/") {
+        // Ignore only a confirmed self-reference. Let execv report a missing or inaccessible override.
+        if own is .None || file_id(p) != own { return .Some(p.clone()) }
+    }
     for dir in o.folders {
         let path: str = "$dir/${o.name}"
         let id = file_id(path)
