@@ -1,4 +1,4 @@
-/// `echo` for plain words. A first word with a leading `-` may be an option, so it goes to the original.
+/// `echo` for plain words and leading newline suppression options.
 namespace becho
 
 pub fn main() -> u8 {
@@ -7,16 +7,25 @@ pub fn main() -> u8 {
 
 priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = bkit.words()
-    let plain = args.len() == 0 || args[0].len() == 0 || args[0].view_of()[0] != '-'
-    if !plain || bkit.switched_off() || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) {
+    let first: u64 = 0
+    while first < args.len() && std.bytes.eq(args[first], b"-n") { first += 1 }
+    // Another option can change how every following word is interpreted.
+    let option = first < args.len() && args[first].len() > 0 && args[first].view_of()[0] == '-'
+    if option || bkit.switched_off() || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
+        (first > 0 && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }
     let out = std.bytes.Bytes.new()
-    for i in 0..args.len() {
-        if i > 0 { out.push_byte(' ') }
+    for i in first..args.len() {
+        if i > first { out.push_byte(' ') }
         out.push_bytes(args[i])
     }
-    out.push_byte('\n')
+    // GNU echo can flush a full buffer before close and report a different write error.
+    if first > 0 && out.len() >= 4096 {
+        return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
+    }
+    if first == 0 { out.push_byte('\n') }
+    if out.len() == 0 { return 0 }
     try { std.sys.Stdio.write_out(out)?; 0 } catch {
         std.sys.IoError { kind, .. } => {
             let name = std.os.argv0_bytes() ?? std.bytes.Bytes.new()

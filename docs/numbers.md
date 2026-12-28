@@ -1,10 +1,31 @@
-# Echo benchmark published December 26, 2026
+# Echo benchmarks
+
+## Native newline suppression
+
+On December 28, 2026, the example handled `echo -n hello` in about 290 µs at the median in two runs. The previous build took 949–963 µs. A trace showed that the new build checked the three standard descriptors and wrote the result directly. The previous build looked up the original and executed GNU echo.
+
+Each cell gives the median in microseconds for run 1 / run 2. Each run interleaved all twelve cases for 1,500 rounds after 30 warmups per case. The second run reversed the order of the three binaries within each group.
+
+| Arguments | Previous | Native `-n` build | GNU echo 9.7 |
+|---|---:|---:|---:|
+| `-n hello` | 949 / 963 | 290 / 290 | 697 / 705 |
+| `hello world` | 286 / 284 | 280 / 287 | 693 / 708 |
+| `-e hello` | 948 / 956 | 955 / 963 | 698 / 695 |
+| `hello world` with `BLOOD_TOOLS_OFF=1` | 956 / 960 | 947 / 961 | 699 / 708 |
+
+For `-n hello`, the new build's interquartile ranges were 275–316 and 273–329 µs, compared with 911–1,047 and 903–1,104 µs before. Plain and disabled calls moved in both directions. The `-e` median rose about 0.8% in both runs. Both fallback cases still pay for a second executable. BusyBox was unavailable on this host.
+
+Both builds used `BLOOD_TOOLCHAIN=local kit/build.sh ./echo example becho.main` with Blood 0.0.23, clang 19.1.7, full LTO and static musl. The baseline was `5d81f1f` (199,824 bytes). The new build changed only the example source (Git blob `aec98262e64468af1822ab1825346e7fc98f9e3a`, binary 200,656 bytes). The runs used CPU 11 of an AMD EPYC 7B13 on Debian 13, nice 15, Python 3.13, the rotating spawn/wait method below, `LC_ALL=C` and `PATH=/usr/bin:/bin`. Output, stderr and status matched GNU echo before timing.
+
+The example consumes consecutive leading `-n` words. It hands over before writing if another option might follow, output reaches 4,096 bytes, an original is configured, or the usual environment and descriptor checks require fallback. The size guard preserves GNU echo's write-error behavior on a full device. Rebuild the example to pick up this change. It does not change other tools that vendor the kit.
+
+## Echo benchmark published December 26, 2026
 
 [Commit `612553b`](https://github.com/maria-rcks/bkit/commit/612553bc90e7565343043e547c6d10d189a02dc2) published these results. The report does not identify the exact source revision tested. The [Linux startup fallback](https://github.com/maria-rcks/bkit/commit/e4944b5a90c898bfb10b28adb52fc2d95405598f) and [original lookup](https://github.com/maria-rcks/bkit/commit/e385a52cc9de40c686ee2f50ce86794ab7e58d8b) changed afterward. These measurements do not describe current `main`.
 
 Median wall-clock time per call of the `example` `echo` tool and available equivalents on a Linux x86-64 virtual machine, in microseconds. Lower is better.
 
-## Plain call (`echo hello world`)
+### Plain call (`echo hello world`)
 
 | Tool | Median (µs) | IQR (µs) | vs GNU `echo` | Binary |
 |---|---:|---:|---:|---|
@@ -14,7 +35,7 @@ Median wall-clock time per call of the `example` `echo` tool and available equiv
 | GNU `echo` (coreutils 9.4) | 433 | 406–474 | 1.0× | 35 KB, dynamic glibc |
 | Plain `blood build` | 472 | 446–525 | 1.1× slower | 170 KB, dynamic glibc |
 
-## Handover and disabled calls (losses)
+### Handover and disabled calls (losses)
 
 For both `-n` and `BLOOD_TOOLS_OFF=1`, the example started up and then ran `/usr/bin/echo` through `execv`. Both cases were slower than calling GNU `echo` or BusyBox `echo` directly.
 
@@ -25,7 +46,7 @@ For both `-n` and `BLOOD_TOOLS_OFF=1`, the example started up and then ran `/usr
 | `echo -n hello` | `bkit` handover | 589 | 556–660 | 1.3× slower (loss) |
 | `BLOOD_TOOLS_OFF=1 echo hello world` | `bkit` disabled | 587 | 550–667 | 1.4× slower (loss) |
 
-## Method
+### Method
 
 - **Host:** Linux x86-64 VM (AMD EPYC, 4 vCPU, Ubuntu 24.04, kernel 7.0.0), pinned to one core with `taskset -c 0`.
 - **Tools:** Blood `0.0.22`, Ubuntu clang `18.1.3`, GNU coreutils `9.4` (`/usr/bin/echo`), BusyBox `1.36.1` (`/usr/bin/busybox echo`).

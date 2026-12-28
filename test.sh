@@ -456,7 +456,23 @@ is "answers a plain call itself" "$(ran "$e" a "b  c"; cat "$t/out")" "0
 a b  c"
 is "becomes the original for the rest" "$(ran "$e" -e 'a\tb'; cat "$t/out")" "1
 $(printf 'a\tb')"
-is "passes every byte on" "$("$e" -n "$odd" "" x | od -c)" "$("$o" -n "$odd" "" x | od -c)"
+is "handles repeated -n without handing over" "$(ran "$e" -n -n "$odd" "" x -e)" 0
+is "preserves every byte without a newline" "$(od -c < "$t/out")" "$("$o" -n -n "$odd" "" x -e | od -c)"
+is "bare -n writes nothing" "$(ran "$e" -n; wc -c < "$t/out")" "0
+0"
+is "another option after -n goes to the original" "$(ran "$e" -n -e 'a\tb'; cat "$t/out")" "1
+$(printf 'a\tb')"
+is "disabled -n goes to the original" "$(BLOOD_TOOLS_OFF=1 ran "$e" -n x)" 1
+is "POSIX -n goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -n x)" 1
+is "closed output with -n goes to the original" "$(ran bash -c '"$1" -n x >&-' _ "$e")" 1
+for length in 4095 4096; do
+  printf -v word '%*s' "$length" ''
+  "$o" -n "$word" > /dev/full 2>"$t/expected"
+  expected=$?
+  "$e" -n "$word" > /dev/full 2>"$t/actual"
+  is "-n write failure status at $length bytes" "$?" "$expected"
+  is "-n write error at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
+done
 is "keeps the name it was started under" "$(bash -c 'exec -a some/name "$1" --versio' _ "$e" 2>&1 | head -1)" "$(bash -c 'exec -a some/name "$1" --versio' _ "$o" 2>&1 | head -1)"
 is "BLOOD_TOOLS_OFF=1 turns it off" "$(BLOOD_TOOLS_OFF=1 ran "$e" a)" 1
 is "BLOOD_TOOLS_OFF=0 doesn't" "$(BLOOD_TOOLS_OFF=0 ran "$e" a)" 0
@@ -482,7 +498,7 @@ b"
 sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
 QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
 [ -x "$t/bkit-echo" ] || exit 1
-is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -n x 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e x 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 # The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
 cp "$t/bkit-echo" "$t/copy" || exit 1

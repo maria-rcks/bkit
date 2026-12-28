@@ -5,6 +5,8 @@
 
 What the Blood tools have in common, written in [Blood](https://blood-lang.org): a program that starts fast, and hands every call it doesn't cover to the original.
 
+The [echo example](example/main.blood) now handles short `-n` calls directly. See the [matched Linux measurements](docs/numbers.md#native-newline-suppression) for the change in startup time and the remaining handover cost.
+
 ## Echo benchmark published December 26, 2026
 
 These [published results](https://github.com/maria-rcks/bkit/blob/612553bc90e7565343043e547c6d10d189a02dc2/docs/numbers.md) predate changes to Linux startup and original lookup. They do not measure current `main`.
