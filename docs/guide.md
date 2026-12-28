@@ -44,7 +44,7 @@ The bos build fetches bkit for its source inventory. Commands with their own sta
 1. **Decide before you read or write anything.** After that the original can't start fresh.
 2. When in doubt, hand over. The original's answer and its error messages are always right.
 3. Hand over when `streams_open` is false. With standard output closed, the next file you open would receive your output.
-4. Never install two copies of a tool into the folders `Original.new` searches. A tool recognises itself there, but not a second copy.
+4. The library and Linux startup gate skip hard links, symlinks to the running binary and readable byte-for-byte copies. Only regular files of the same size need a content comparison. Keep different builds of a replacement out of the search folders. Different builds and unreadable copies can still hand a call back to each other.
 
 If the absolute override names the running tool, even through a symlink or hard link, `Original.path` skips it and searches the usual folders. A missing or inaccessible absolute override still fails with status 126.
 

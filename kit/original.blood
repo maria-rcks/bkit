@@ -38,22 +38,50 @@ pub fn called_as(fallback: str) -> std.bytes.Bytes needs { std.sys.Env } {
     b
 }
 
-priv fn file_id(path: str) -> Option<std.sys.FileId> needs { std.sys.Fs } {
-    try { std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.file_id() } catch { std.sys.IoError { .. } => .None }
+priv fn metadata(path: str) -> Option<std.sys.Stat> needs { std.sys.Fs } {
+    try { .Some(std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?) } catch { std.sys.IoError { .. } => .None }
 }
 
-/// The original's absolute path. A candidate that is this very program is passed over, so a tool
-/// installed under its original's name never starts itself.
+// Only equal-size regular files reach this comparison. Keep memory bounded even for large tools.
+priv fn same_bytes(a: str, b: str, len: u64) -> bool needs { std.sys.Fs } fails { std.sys.IoError } {
+    let left = std.sys.Fs.open(a, .Read)?
+    defer std.sys.Fs.close_quiet(move left)
+    let right = std.sys.Fs.open(b, .Read)?
+    defer std.sys.Fs.close_quiet(move right)
+    let x = std.bytes.Bytes.new()
+    let y = std.bytes.Bytes.new()
+    let offset: u64 = 0
+    while offset < len {
+        let n = if len - offset < 16384 { len - offset } else { 16384u64 }
+        x.clear()
+        y.clear()
+        if std.sys.Fs.read_at(left, offset, n, mut x)? != n || std.sys.Fs.read_at(right, offset, n, mut y)? != n { return false }
+        if !std.bytes.eq(x.view_of(), y.view_of()) { return false }
+        offset += n
+    }
+    true
+}
+
+priv fn is_self(exe: str, own: Option<std.sys.Stat>, path: str, candidate: std.sys.Stat) -> bool needs { std.sys.Fs } {
+    let .Some(me) = own else { return false }
+    if me.file_id() is .Some(id) && candidate.file_id() == .Some(id) { return true }
+    if candidate.kind != .File || candidate.len != me.len || candidate.len == 0 { return false }
+    try { same_bytes(exe, path, me.len)? } catch { std.sys.IoError { .. } => false }
+}
+
+/// Skip aliases and byte-for-byte copies, which would hand the same call back to each other.
 pub fn Original.path(o: Original) -> Option<str> needs { std.sys.Env, std.sys.Fs, std.sys.Process } {
-    let own: Option<std.sys.FileId> = try { file_id(std.sys.Process.self_path()?) } catch { std.sys.IoError { .. } => .None }
+    let exe: str = try { std.sys.Process.self_path()? } catch { std.sys.IoError { .. } => "" }
+    let own = metadata(exe)
     if std.sys.Env.var(o.variable) is .Some(p) && p.starts_with("/") {
-        // Ignore only a confirmed self-reference. Let execv report a missing or inaccessible override.
-        if own is .None || file_id(p) != own { return .Some(p.clone()) }
+        // Let execv report a missing or inaccessible override.
+        let .Some(st) = metadata(p) else { return .Some(p.clone()) }
+        if !is_self(exe, own, p, st) { return .Some(p.clone()) }
     }
     for dir in o.folders {
         let path: str = "$dir/${o.name}"
-        let id = file_id(path)
-        if id is .None || id == own { continue }
+        let .Some(st) = metadata(path) else { continue }
+        if st.file_id() is .None || is_self(exe, own, path, st) { continue }
         return .Some(path)
     }
     .None

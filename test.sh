@@ -38,6 +38,15 @@ QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\
 [ -x "$t/bkit-echo" ] || exit 1
 is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -n x 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
+# The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
+cp "$t/bkit-echo" "$t/copy" || exit 1
+is "copies do not hand back to each other" "$(cd "$t" && BLOOD_ECHO_ORIGINAL="$t/copy" timeout 2 strace -qq -e trace=execve -e inject=execve:error=ELOOP:when=4+ -o copy.log ./bkit-echo -n x 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+127"
+is "a copy is never executed" "$(grep -c '^execve(' "$t/copy.log")" 1
+is "a missing override still fails" "$(LC_ALL=C BLOOD_ECHO_ORIGINAL="$t/absent" "$e" -n x 2>&1; echo $?)" "echo: cannot run $t/absent: No such file or directory
+126"
+printf '#!/bin/sh\nprintf ok\nexit 0\n#' > "$t/other" && chmod +x "$t/other" && truncate -r "$e" "$t/other" || exit 1
+is "same size alone is not a copy" "$(BLOOD_ECHO_ORIGINAL="$t/other" "$e" -n x; echo $?)" ok0
 if command -v qemu-x86_64 > /dev/null; then # what a processor without AVX2 does
   is "an old processor gets the original" "$(qemu-x86_64 -cpu Nehalem -strace "$e" a 2>&1 | grep -c 'execve("/usr/bin/echo"')" 1
 fi
@@ -50,4 +59,7 @@ is "the gate skips itself and ignores PATH" "$(cd "$t" && ulimit -f 1024 && time
 127"
 is "the gate checks each folder once" "$(grep -Ec '"\./(one|two|three|four)/gate"' "$t/gate.log")" 4
 is "a distinct argv[0] still finds the original" "$(cd "$t" && timeout 5 bash -c 'PATH=:: exec -a other/echo ./gate -n ok'; echo $?)" ok0
+cp "$t/gate" "$t/two/gate" || exit 1
+is "the gate skips copies before trying argv[0]" "$(cd "$t" && timeout 2 strace -qq -e trace=execve -e inject=execve:error=ELOOP:when=5+ -o copy-gate.log bash -c 'exec -a echo ./gate -n ok'; echo $?)" ok0
+is "the gate never executes a copy" "$(grep -c 'execve("./two/gate"' "$t/copy-gate.log")" 0
 exit $bad
