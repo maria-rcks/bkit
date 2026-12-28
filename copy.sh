@@ -127,8 +127,9 @@ fi
 
 is_kit "$w/kit" && [ "v$(cat "$w/kit/VERSION")" = "$v" ] || { echo "invalid kit in $v" >&2; exit 1; }
 if [ -n "$replace" ]; then
-  # Check the pinned directory for both standalone and linked Git checkouts.
-  if [ -e .git ] || [ -L .git ]; then
+  # Scan the pinned directory without following links or entering Git metadata.
+  markers=$(find -P . -name .git -prune -print) || exit 1
+  if [ -n "$markers" ]; then
     echo "refusing to replace $to containing .git" >&2
     exit 1
   fi

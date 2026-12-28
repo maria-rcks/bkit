@@ -31,15 +31,35 @@ trap 'rm -rf "$t"' EXIT
   [ ! -e "$dest/kit/local" ]
 
   # A checkout can have the same manifest as a vendored kit.
-  for marker in .git/HEAD .git; do
-    if [ "$marker" = .git/HEAD ]; then mkdir "$dest/kit/.git"; fi
+  for marker in .git/HEAD .git example/.git/HEAD vendor/sub/.git; do
+    if [[ $marker = */* ]]; then mkdir -p "$dest/kit/${marker%/*}"; fi
     echo keep > "$dest/kit/$marker"
     if ./copy.sh --check "$dest" >/dev/null; then exit 1; fi
     if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
     [ "$(cat "$dest/kit/$marker")" = keep ]
     rm "$dest/kit/$marker"
-    if [ "$marker" = .git/HEAD ]; then rmdir "$dest/kit/.git"; fi
+    if [[ $marker = */HEAD ]]; then rmdir "$dest/kit/${marker%/*}"; fi
   done
+  rmdir "$dest/kit/example" "$dest/kit/vendor/sub" "$dest/kit/vendor"
+  ./copy.sh --check "$dest"
+
+  # An unreadable subtree cannot be cleared for replacement.
+  mkdir "$dest/kit/private"
+  echo keep > "$dest/kit/private/local"
+  chmod 000 "$dest/kit/private"
+  rc=0
+  if [ ! -r "$dest/kit/private" ]; then
+    ./copy.sh "$dest" 2>/dev/null || rc=$?
+    [ "$rc" -ne 0 ] || exit 1
+  fi
+  chmod 700 "$dest/kit/private"
+  [ "$(cat "$dest/kit/private/local")" = keep ]
+  # A symlink to a checkout outside the kit must not block an ordinary update.
+  mkdir "$t/outside"
+  echo keep > "$t/outside/.git"
+  ln -s "$t/outside" "$dest/kit/external"
+  ./copy.sh "$dest"
+  [ "$(cat "$t/outside/.git")" = keep ]
   ./copy.sh --check "$dest"
 
   # Git can normalize CRLF to the tagged LF bytes during a working-tree diff.
