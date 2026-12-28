@@ -3,7 +3,8 @@
 set -u
 export TMPDIR="$(realpath -e "${TMPDIR:-/tmp}")"
 [ -n "$TMPDIR" ] || exit 1
-cd "$(dirname "$0")" || exit
+unset CDPATH
+cd -P -- "$(dirname "$0")" || exit
 t=$(mktemp -d) || exit 1
 trap 'rm -rf "$t"' EXIT
 # Exercise releases in a disposable repository, independent of the checkout's tags and build tools.
@@ -26,6 +27,27 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh "$dest"
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
+
+  # Resolve both the script and consumer from the caller's directory, even with CDPATH.
+  (
+    cd "$t"
+    mkdir -p "decoy/release" "decoy/tool repo" "decoy/missing" "tool repo/child"
+    ln -s "tool repo/child" linked
+    export CDPATH="$t/decoy"
+    echo keep > "tool repo/kit/previous"
+    release/copy.sh "tool repo"
+    [ ! -e "tool repo/kit/previous" ]
+    release/copy.sh --check "tool repo"
+    release/copy.sh linked/..
+    release/copy.sh --check linked/..
+    [ ! -e kit ]
+    for option in '' --check; do
+      rc=0
+      release/copy.sh $option missing 2>/dev/null || rc=$?
+      [ "$rc" = 2 ]
+    done
+    [ ! -e "decoy/tool repo/kit" ] && [ ! -e decoy/missing/kit ] || exit 1
+  )
 
   # Local index hints must not hide source edits or be cleared by the check.
   git update-index --assume-unchanged kit/build.sh

@@ -3,9 +3,10 @@
 #   ./copy.sh REPOSITORY            replaces REPOSITORY/kit
 #   ./copy.sh --check REPOSITORY    compares it with the tag its VERSION names; prints what differs
 set -euo pipefail
-here=$(cd "$(dirname "$0")" && pwd); check=; [ "${1:-}" != --check ] || { check=1; shift; }
+unset CDPATH
+here=$(cd -P -- "$(dirname "$0")" && pwd -P); check=; [ "${1:-}" != --check ] || { check=1; shift; }
 [ $# -eq 1 ] && [ -d "$1" ] || { sed -n 3,4p "$0" >&2; exit 2; }
-repo=$(cd -- "$1" && pwd -P)
+repo=$(cd -P -- "$1" && pwd -P)
 to=$repo/kit
 # Staging directories must remain accessible to their owner, including during cleanup.
 umask u=rwx
