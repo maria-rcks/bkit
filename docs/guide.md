@@ -16,6 +16,8 @@ On a Linux x86-64 virtual machine, an `echo` built with it takes 182 µs per cal
 ./copy.sh --check ../mytool    # is that copy still the released one?
 ```
 
+The copy comes from the release tag. Untracked files stay in the source checkout. The script replaces the entire destination kit, including local edits, after staging the release beside it. If the final rename fails, it restores the previous kit or prints its backup path if restoration fails. Run `./test.sh --copy` to check this in a disposable repository.
+
 A copy keeps every tool's repository complete: it builds without network access. List the folder in `workspace.blood`, next to your tool:
 
 ```

@@ -2,15 +2,48 @@
 # Put the kit into a tool's repository, or check that its copy is still the released one.
 #   ./copy.sh REPOSITORY            replaces REPOSITORY/kit
 #   ./copy.sh --check REPOSITORY    compares it with the tag its VERSION names; prints what differs
-set -eu
+set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd); check=; [ "${1:-}" != --check ] || { check=1; shift; }
 [ $# -eq 1 ] && [ -d "$1" ] || { sed -n 3,4p "$0" >&2; exit 2; }
-to=$1/kit
+repo=$(cd -- "$1" && pwd -P)
+to=$repo/kit
 if [ -n "$check" ]; then
   v=v$(cat "$to/VERSION"); w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-  git -C "$here" archive "$v" kit | tar x -C "$w"; diff -r "$w/kit" "$to" && echo "kit $v, unchanged"; exit
+  git -C "$here" archive "refs/tags/$v" kit | tar x -C "$w"
+  diff -r "$w/kit" "$to"
+  echo "kit $v, unchanged"
+  exit
 fi
-if [ -e "$to" ] && [ ! -f "$to/VERSION" ]; then echo "$to is not a copy of the kit" >&2; exit 1; fi
+
+is_kit() {
+  [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/VERSION" ] && [ ! -L "$1/VERSION" ] &&
+    [ -f "$1/package.blood" ] && [ ! -L "$1/package.blood" ] &&
+    grep -Eq '^[[:space:]]*name:[[:space:]]*"bkit"' "$1/package.blood"
+}
+if [ "$to" -ef "$here/kit" ]; then echo "refusing to replace the source kit" >&2; exit 1; fi
+if [ -e "$to" ] || [ -L "$to" ]; then
+  is_kit "$to" || { echo "$to is not a copy of the kit" >&2; exit 1; }
+fi
 v=v$(cat "$here/kit/VERSION")
-git -C "$here" diff --quiet "$v" -- kit || { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
-rm -rf "$to"; cp -r "$here/kit" "$to"; echo "kit $v copied to $to"
+tag=$(git -C "$here" rev-parse --verify "refs/tags/$v^{commit}")
+git -C "$here" diff --quiet "$tag" -- kit || { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
+
+# Stage on the destination filesystem. Keep the old tree until the second rename succeeds.
+w=$(mktemp -d "$repo/.bkit.XXXXXXXX")
+installed=
+cleanup() {
+  if [ -d "$w/previous" ] && [ -z "$installed" ]; then
+    if [ -e "$to" ] || [ -L "$to" ] || ! mv "$w/previous" "$to"; then
+      echo "previous kit saved at $w/previous" >&2
+      return
+    fi
+  fi
+  rm -rf "$w"
+}
+trap cleanup EXIT
+git -C "$here" archive "$tag" kit | tar x -C "$w"
+is_kit "$w/kit" && [ "v$(cat "$w/kit/VERSION")" = "$v" ] || { echo "invalid kit in $v" >&2; exit 1; }
+if [ -d "$to" ]; then mv "$to" "$w/previous"; fi
+mv "$w/kit" "$to"
+installed=1
+echo "kit $v copied to $to"

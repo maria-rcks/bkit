@@ -6,6 +6,50 @@ export TMPDIR="$(realpath -e "${TMPDIR:-/tmp}")"
 cd "$(dirname "$0")" || exit
 t=$(mktemp -d) || exit 1
 trap 'rm -rf "$t"' EXIT
+# Exercise releases in a disposable repository, independent of the checkout's tags and build tools.
+(
+  set -e
+  unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+  export HOME="$t" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+  mkdir "$t/release" "$t/tool repo" "$t/bin"
+  cp copy.sh "$t/release/"
+  mkdir "$t/release/kit"
+  cp kit/package.blood "$t/release/kit/"
+  echo 0.0.0-test > "$t/release/kit/VERSION"
+  cd "$t/release"
+  git init -q
+  git add kit
+  git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm fixture
+  git tag v0.0.0-test
+  dest="$t/tool repo"
+  echo untracked > kit/local
+  ./copy.sh "$dest"
+  ./copy.sh --check "$dest"
+  [ ! -e "$dest/kit/local" ]
+  echo keep > "$dest/kit/previous"
+  if ./copy.sh --check "$dest" >/dev/null; then exit 1; fi
+
+  # Fail during extraction, then during the final rename after moving the old kit aside.
+  printf '#!/bin/sh\nexit 1\n' > "$t/bin/tar"
+  chmod +x "$t/bin/tar"
+  if PATH="$t/bin:$PATH" ./copy.sh "$dest"; then exit 1; fi
+  [ "$(cat "$dest/kit/previous")" = keep ]
+  rm "$t/bin/tar"
+  printf '#!/bin/sh\ncase "$1" in */.bkit.*/kit) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$t/bin/mv"
+  chmod +x "$t/bin/mv"
+  if PATH="$t/bin:$PATH" ./copy.sh "$dest"; then exit 1; fi
+  [ "$(cat "$dest/kit/previous")" = keep ]
+  ./copy.sh "$dest"
+  ./copy.sh --check "$dest"
+
+  mkdir -p "$t/other/kit"
+  echo keep > "$t/other/kit/VERSION"
+  if ./copy.sh "$t/other" 2>/dev/null; then exit 1; fi
+  [ "$(cat "$t/other/kit/VERSION")" = keep ]
+  echo "ok    copy a released kit and preserve the destination on failure"
+)
+if [ $? -ne 0 ]; then echo "FAIL  copy.sh"; exit 1; fi
+[ "${1:-}" != --copy ] || exit 0
 mkdir "$t/src" && cp -r kit example workspace.blood "$t/src/" && cd "$t/src" || exit 1
 unset BLOOD_ECHO_ORIGINAL BLOOD_TOOLS_OFF POSIXLY_CORRECT
 bad=0
