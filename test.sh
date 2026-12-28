@@ -51,7 +51,23 @@ trap 'rm -rf "$t"' EXIT
   [ "$(cat "$sub/.jj/repo")" = ../dummy ]
   [ "$(cat "$sub/local")" = keep ]
   rm -r "$sub/.jj"
+  # A bare repository has no .git entry and may hold the only copy of a commit.
+  bare="$sub/local repo"
+  git init -q --bare "$bare"
+  tree=$(git -C "$bare" mktree </dev/null)
+  tip=$(git -C "$bare" -c user.name=fixture -c user.email=fixture@example.invalid commit-tree "$tree" -m local)
+  git -C "$bare" update-ref refs/heads/local "$tip"
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(git -C "$bare" rev-parse 'refs/heads/local^{commit}')" = "$tip" ]
+  mv "$bare" "$t/bare"
+  ln -s "$t/bare" "$bare"
+  cp "$t/bare/HEAD" "$sub/HEAD"
+  ln -s "$t/bare/objects" "$sub/objects"
+  ln -s "$t/bare/refs" "$sub/refs"
+  echo ordinary > "$dest/kit/HEAD"
+  mkdir "$dest/kit/objects" "$dest/kit/refs"
   ./copy.sh "$dest"
+  [ "$(git -C "$t/bare" rev-parse 'refs/heads/local^{commit}')" = "$tip" ]
   [ ! -e "$sub/local" ]
   ./copy.sh --check "$dest"
 

@@ -128,12 +128,23 @@ fi
 is_kit "$w/kit" && [ "v$(cat "$w/kit/VERSION")" = "$v" ] || { echo "invalid kit in $v" >&2; exit 1; }
 if [ -n "$replace" ]; then
   # Git worktrees can use a file. Mercurial, Subversion and Jujutsu use directories.
-  markers=$(find -P . \( -name .git -o \
-    \( -name .hg -o -name .svn -o -name .jj \) -type d \) -prune -print) || exit 1
-  if [ -n "$markers" ]; then
+  find -P . \( -name .git -o \
+    \( -name .hg -o -name .svn -o -name .jj \) -type d \) -prune -print0 \
+    -o -name HEAD -type f -print0 > "$w/markers" || exit 1
+  while IFS= read -r -d '' marker; do
+    if [[ $marker = */HEAD ]]; then
+      # Validate the exact directory, without discovering a parent repository
+      # or letting Git follow linked storage outside the tree.
+      dir=${marker%/*}
+      [ ! -L "$dir/objects" ] && [ -d "$dir/objects" ] &&
+        [ ! -L "$dir/refs" ] && [ -d "$dir/refs" ] || continue
+      if [ -r "$marker" ] && [ ! -L "$dir/commondir" ] && [ ! -e "$dir/commondir" ]; then
+        git rev-parse --resolve-git-dir "$dir" >/dev/null 2>&1 || continue
+      fi
+    fi
     echo "refusing to replace $to containing version control metadata" >&2
     exit 1
-  fi
+  done < "$w/markers"
   mkdir "$w/previous"
   mv "$to" "$w/previous/"
   if [ -L "$w/previous/kit" ] || [ ! "$w/previous/kit" -ef . ]; then
