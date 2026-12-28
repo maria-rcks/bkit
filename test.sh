@@ -336,6 +336,14 @@ is "a relative path in the variable is ignored" "$(BLOOD_ECHO_ORIGINAL=printf "$
 is "an original that can't run" "$(BLOOD_ECHO_ORIGINAL=/etc/passwd "$e" -n x 2>&1; echo $?)" "echo: cannot run /etc/passwd: Permission denied
 126"
 is "same status" "$("$e" --help > /dev/full 2>&1; echo $?)" "$("$o" --help > /dev/full 2>&1; echo $?)"
+for name in echo some/name $'dir/non-utf8-\xff' ./.libs/lt-example; do
+  LC_ALL=C bash -c 'exec -a "$1" "$2" example' _ "$name" "$o" > /dev/full 2>"$t/expected"
+  expected=$?
+  LC_ALL=C strace -qq -e trace=execve -o "$t/log" bash -c 'exec -a "$1" "$2" example' _ "$name" "$e" > /dev/full 2>"$t/actual"
+  is "native write failure status" "$?" "$expected"
+  is "native write error includes the invoked name and OS reason" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
+  is "no handover after writing" "$(grep -c '^execve(' "$t/log")" 2
+done
 is "the build with threads works too" "$("$t/cached" a; "$t/cached" -n b)" "a
 b"
 # Search only the private working directory, where the sole candidate is the running binary.

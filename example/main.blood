@@ -17,5 +17,19 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
         out.push_bytes(args[i])
     }
     out.push_byte('\n')
-    try { std.sys.Stdio.write_out(out)?; 0 } catch { std.sys.IoError { .. } => { std.sys.Stdio.eprintln("echo: write error"); 1 } }
+    try { std.sys.Stdio.write_out(out)?; 0 } catch {
+        std.sys.IoError { kind, .. } => {
+            let name = std.os.argv0_bytes() ?? std.bytes.Bytes.new()
+            let start = if std.bytes.rfind_byte(name, '/') is .Some(i) { i + 1 } else { 0 }
+            // GNU echo omits libtool's lt- prefix inside a /.libs/ directory.
+            if start >= 7 && name.len() >= start + 3 && std.bytes.eq(name.view_of()[start - 7..start + 3], b"/.libs/lt-") {
+                start += 3
+            }
+            let message = std.bytes.Bytes.new()
+            message.push_bytes(name.view_of()[start..])
+            message.push_str(": write error: $kind\n")
+            std.sys.Stdio.write_err_bytes(message) ?? ()
+            1
+        }
+    }
 }
