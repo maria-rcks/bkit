@@ -59,6 +59,14 @@ trap 'rm -rf "$t"' EXIT
   git -C "$bare" update-ref refs/heads/local "$tip"
   if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
   [ "$(git -C "$bare" rev-parse 'refs/heads/local^{commit}')" = "$tip" ]
+  # Git also accepts a symbolic link to a ref in place of a HEAD file.
+  mv "$bare/HEAD" "$t/saved-head"
+  ln -s refs/heads/local "$bare/HEAD"
+  [ "$(git -C "$bare" symbolic-ref HEAD)" = refs/heads/local ]
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(git -C "$bare" rev-parse 'HEAD^{commit}')" = "$tip" ]
+  rm "$bare/HEAD"
+  mv "$t/saved-head" "$bare/HEAD"
   mv "$bare" "$t/bare"
   ln -s "$t/bare" "$bare"
   cp "$t/bare/HEAD" "$sub/HEAD"
@@ -66,6 +74,8 @@ trap 'rm -rf "$t"' EXIT
   ln -s "$t/bare/refs" "$sub/refs"
   echo ordinary > "$dest/kit/HEAD"
   mkdir "$dest/kit/objects" "$dest/kit/refs"
+  mkdir "$dest/kit/example/objects" "$dest/kit/example/refs"
+  ln -s "$t/bare/HEAD" "$dest/kit/example/HEAD"
   ./copy.sh "$dest"
   [ "$(git -C "$t/bare" rev-parse 'refs/heads/local^{commit}')" = "$tip" ]
   [ ! -e "$sub/local" ]

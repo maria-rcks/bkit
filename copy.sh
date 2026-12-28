@@ -130,7 +130,7 @@ if [ -n "$replace" ]; then
   # Git worktrees can use a file. Mercurial, Subversion and Jujutsu use directories.
   find -P . \( -name .git -o \
     \( -name .hg -o -name .svn -o -name .jj \) -type d \) -prune -print0 \
-    -o -name HEAD -type f -print0 > "$w/markers" || exit 1
+    -o -name HEAD \( -type f -o -type l \) -print0 > "$w/markers" || exit 1
   while IFS= read -r -d '' marker; do
     if [[ $marker = */HEAD ]]; then
       # Validate the exact directory, without discovering a parent repository
@@ -138,7 +138,11 @@ if [ -n "$replace" ]; then
       dir=${marker%/*}
       [ ! -L "$dir/objects" ] && [ -d "$dir/objects" ] &&
         [ ! -L "$dir/refs" ] && [ -d "$dir/refs" ] || continue
-      if [ -r "$marker" ] && [ ! -L "$dir/commondir" ] && [ ! -e "$dir/commondir" ]; then
+      if [ -L "$marker" ]; then
+        # Git accepts legacy HEAD links starting with refs/. Never open the target.
+        target=$(readlink "$marker") || exit 1
+        [[ $target = refs/* ]] || continue
+      elif [ -r "$marker" ] && [ ! -L "$dir/commondir" ] && [ ! -e "$dir/commondir" ]; then
         git rev-parse --resolve-git-dir "$dir" >/dev/null 2>&1 || continue
       fi
     fi
