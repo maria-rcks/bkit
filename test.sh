@@ -111,17 +111,21 @@ trap 'rm -rf "$t"' EXIT
   if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
   [ "$(git --git-dir="$sub" rev-parse 'HEAD@{1}^{commit}')" = "$detached" ]
   mv "$sub/logs" "$t/saved-logs"
-  # A branch that isn't checked out can have its own recovery point without logs/HEAD.
-  for revision in "$detached" "$tip"; do
-    git --git-dir="$sub" -c user.name=fixture -c user.email=fixture@example.invalid \
-      update-ref --create-reflog refs/heads/topic "$revision"
+  # Each ref can have its own recovery point without logs/HEAD.
+  for ref in refs/heads/topic refs/stash refs/remotes/origin/main; do
+    for revision in "$detached" "$tip"; do
+      git --git-dir="$sub" -c user.name=fixture -c user.email=fixture@example.invalid \
+        update-ref --create-reflog "$ref" "$revision"
+    done
+    [ ! -e "$sub/logs/HEAD" ]
+    [ "$(git --git-dir="$sub" rev-parse "$ref@{1}^{commit}")" = "$detached" ]
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    [ "$(git --git-dir="$sub" rev-parse "$ref@{1}^{commit}")" = "$detached" ]
+    mv "$sub/logs/$ref" "$t/${ref##*/}"
+    ln -s "$t/${ref##*/}" "$sub/logs/$ref"
   done
-  [ ! -e "$sub/logs/HEAD" ]
-  [ "$(git --git-dir="$sub" rev-parse 'topic@{1}^{commit}')" = "$detached" ]
-  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
-  [ "$(git --git-dir="$sub" rev-parse 'topic@{1}^{commit}')" = "$detached" ]
-  mv "$sub/logs/refs/heads/topic" "$t/topic"
-  ln -s "$t/topic" "$sub/logs/refs/heads/topic"
+  touch "$sub/logs/refs/empty"
+  echo ordinary > "$sub/logs/notes"
   ln -s "$t/saved-logs" "$sub/logs/refs/heads/external"
   ln -s "$t/saved-logs/HEAD" "$sub/logs/HEAD"
   echo ordinary > "$dest/kit/HEAD"

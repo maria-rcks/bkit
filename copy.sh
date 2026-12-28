@@ -138,11 +138,11 @@ if [ -n "$replace" ]; then
       dir=${marker%/*}
       if [ -L "$dir/objects" ] && [ -L "$dir/refs" ] &&
          { [ -L "$dir/packed-refs" ] || [ ! -f "$dir/packed-refs" ]; }; then
-        # Reflogs can retain old tips even when all current branches are external.
+        # Local reflogs can retain old tips even when all current refs are external.
         logs=
         if [ ! -L "$dir/logs" ] && [ -d "$dir/logs" ]; then
           logs=$(cd -P "$dir" && find -P logs -type f -size +0c \
-            \( -path logs/HEAD -o -path 'logs/refs/heads/*' \) -print) || exit 1
+            \( -path logs/HEAD -o -path 'logs/refs/*' \) -print) || exit 1
         fi
         if [ -z "$logs" ]; then
           [ ! -L "$marker" ] || continue
