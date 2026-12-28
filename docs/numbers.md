@@ -1,5 +1,20 @@
 # Echo benchmarks
 
+## Shared fallback argument handling
+
+The shared `Original.run` now packs argument bytes into one buffer for `execv`. On Linux, `strace` counted 2 calls to `mprotect` before the second exec for both `-e hello` and `-e` followed by 128 copies of `word`. The baseline made 5 and 132 calls respectively. Both builds still locate the original and start it in the same process.
+
+Median microseconds per process in two 1,000-round runs, with the second run reversing the rotation direction. The baseline was `59d1eba` (200,656 bytes). The new binary was 202,192 bytes. Both used the example, host, compiler and spawn method described below, with 20 warmups per case and `echo` as the process name.
+
+| Arguments | Baseline | Packed arguments | GNU echo 9.7 |
+|---|---:|---:|---:|
+| `-e hello` | 933 / 924 | 919 / 902 | 685 / 677 |
+| `hello world` with `BLOOD_TOOLS_OFF=1` | 924 / 923 | 909 / 912 | 680 / 678 |
+| `-e` and 128 words | 1,770 / 1,773 | 1,076 / 1,053 | 722 / 713 |
+| Native `hello world` | 283 / 275 | 276 / 281 | 675 / 685 |
+
+The largest gain was on long argument lists. Short handovers still took about 230 µs longer than invoking GNU echo directly. The native control moved in both directions. The tests covered empty and non-UTF-8 arguments, overrides, closed streams, self-reference, missing originals and the baseline CPU gate. No second consumer was measured.
+
 ## Native newline suppression
 
 On December 28, 2026, the example handled `echo -n hello` in about 290 µs at the median in two runs. The previous build took 949–963 µs. A trace showed that the new build checked the three standard descriptors and wrote the result directly. The previous build looked up the original and executed GNU echo.

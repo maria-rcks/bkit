@@ -6,6 +6,7 @@ namespace bkit
 
 pub extern service KitSys {
     fn execv(path: std.ffi.CStr, @ptr argv: [u64]) -> i32 fails { std.os.Errno } = "execv";
+    fn memchr(@ptr bytes: [u8], byte: i32, count: u64) -> u64 = "memchr";
     /// Only for `F_GETFD`, which takes no third argument.
     fn fcntl(fd: i32, op: i32) -> i32 = "fcntl";
 }
@@ -98,8 +99,24 @@ pub fn Original.run(o: Original, args: Vec<std.bytes.Bytes>) -> u8 needs { KitSy
     provide { std.mem.Arena } {
         try {
             let program = std.ffi.CStr.from_str(path)?
-            let argv: Vec<u64> = [std.ffi.CStr.from_bytes(shown)?.as_ptr()]
-            for a in args { argv.push(std.ffi.CStr.from_bytes(a)?.as_ptr()) }
+            // Store the NUL-terminated words together instead of mapping a CStr per word.
+            let size = shown.len() + 2
+            for a in args { size += a.len() + 1 }
+            let text = std.bytes.Bytes.with_capacity(size)
+            let argv: Vec<u64> = Vec.with_capacity(args.len() + 2)
+            text.push_byte(0)
+            for i in 0..args.len() + 1 {
+                let word = if i == 0 { shown.view_of() } else { args[i - 1].view_of() }
+                if std.bytes.find_byte(word, 0, word.len, 0) < word.len { return 126 }
+                argv.push(text.len())
+                text.push_bytes(word)
+                text.push_byte(0)
+            }
+            // The leading NUL gives memchr a known match. Keep text alive and
+            // immutable from this point until execv has consumed the pointers.
+            defer { let _ = text.len().black_box() }
+            let base = KitSys.memchr(text.view_of(), 0, 1)
+            for i in 0..argv.len() { argv[i] += base }
             argv.push(0)
             let _ = KitSys.execv(program, argv)?
         } catch {

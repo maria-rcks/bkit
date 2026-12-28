@@ -3,5 +3,5 @@
 Package {
     name: "bkit"
     src: "."
-    ffi: Ffi { symbols: ["execv", "fcntl"] }
+    ffi: Ffi { symbols: ["execv", "fcntl", "memchr"] }
 }

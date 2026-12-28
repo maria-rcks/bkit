@@ -456,6 +456,11 @@ is "answers a plain call itself" "$(ran "$e" a "b  c"; cat "$t/out")" "0
 a b  c"
 is "becomes the original for the rest" "$(ran "$e" -e 'a\tb'; cat "$t/out")" "1
 $(printf 'a\tb')"
+words=()
+for ((i=0; i<128; i++)); do words+=("$i" "" "$odd" "a b"); done
+BLOOD_TOOLS_OFF=1 "$e" "${words[@]}" > "$t/out" || exit 1
+"$o" "${words[@]}" > "$t/expected" || exit 1
+is "handover preserves long argument lists byte for byte" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
 is "handles repeated -n without handing over" "$(ran "$e" -n -n "$odd" "" x -e)" 0
 is "preserves every byte without a newline" "$(od -c < "$t/out")" "$("$o" -n -n "$odd" "" x -e | od -c)"
 is "bare -n writes nothing" "$(ran "$e" -n; wc -c < "$t/out")" "0
