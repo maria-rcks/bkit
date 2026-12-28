@@ -19,6 +19,7 @@ trap 'rm -rf "$t"' EXIT
   echo 0.0.0-test > "$t/release/kit/VERSION"
   cd "$t/release"
   git init -q
+  echo '# $Format:%H$' >> kit/build.sh
   git add kit
   git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm fixture
   git tag v0.0.0-test
@@ -27,6 +28,30 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh "$dest"
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
+
+  # Local archive attributes must not redefine a release, even for --check.
+  cp .git/index "$t/index"
+  echo keep > "$dest/kit/previous"
+  echo 'kit/build.sh export-ignore' > .git/info/attributes
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(cat "$dest/kit/previous")" = keep ]
+  cmp kit/build.sh "$dest/kit/build.sh"
+  mkdir "$t/partial"
+  git archive HEAD kit | tar x -C "$t/partial"
+  if ./copy.sh --check "$t/partial" >/dev/null 2>&1; then exit 1; fi
+  echo 'kit/build.sh text eol=crlf' > .git/info/attributes
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(cat "$dest/kit/previous")" = keep ]
+  echo 'kit/build.sh export-subst' > .git/info/attributes
+  git archive HEAD kit | tar x -C "$t/partial"
+  if ./copy.sh --check "$t/partial" >/dev/null 2>&1; then exit 1; fi
+  ./copy.sh "$dest"
+  cmp kit/build.sh "$dest/kit/build.sh"
+  [ -x "$dest/kit/build.sh" ]
+  ./copy.sh --check "$dest"
+  cmp .git/index "$t/index"
+  grep -qx 'kit/build.sh export-subst' .git/info/attributes
+  rm .git/info/attributes
 
   # A consumer hook can export its repository and have a conflicting release tag.
   (

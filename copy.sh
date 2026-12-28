@@ -18,38 +18,11 @@ repo_vars=$(git rev-parse --local-env-vars)
 unset $repo_vars
 # Staging directories must remain accessible to their owner, including during cleanup.
 umask u=rwx
-if [ -n "$check" ]; then
-  # Read the version only from a real directory and a regular file.
-  if [ -L "$to" ] || [ ! -d "$to" ] || [ -L "$to/VERSION" ] || [ ! -f "$to/VERSION" ]; then
-    echo "$to must be a directory with a regular VERSION file" >&2
-    exit 1
-  fi
-  v=v$(cat "$to/VERSION"); w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-  git -C "$here" -c tar.umask=0022 archive "refs/tags/$v" kit | tar xp -C "$w"
-  # Recursive diff catches extra directories and special files. Git also checks the executable bit.
-  diff -r --no-dereference "$w/kit" "$to"
-  git diff --no-index --no-ext-diff --no-textconv --summary -- "$w/kit" "$to"
-  echo "kit $v, unchanged"
-  exit
-fi
-
 is_kit() {
   [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/VERSION" ] && [ ! -L "$1/VERSION" ] &&
     [ -f "$1/package.blood" ] && [ ! -L "$1/package.blood" ] &&
     grep -Eq '^[[:space:]]*name:[[:space:]]*"bkit"' "$1/package.blood"
 }
-if [ "$to" -ef "$here/kit" ]; then echo "refusing to replace the source kit" >&2; exit 1; fi
-replace=
-if [ -e "$to" ] || [ -L "$to" ]; then
-  # Keep a reference to the directory we validate, even if another writer replaces it.
-  [ ! -L "$to" ] && cd -P "$to" && is_kit . || { echo "$to is not a copy of the kit" >&2; exit 1; }
-  replace=1
-fi
-v=v$(cat "$here/kit/VERSION")
-tag=$(git -C "$here" rev-parse --verify "refs/tags/$v^{commit}")
-
-# Stage on the destination filesystem. Keep the old tree until the second rename succeeds.
-w=$(mktemp -d "$repo/.bkit.XXXXXXXX")
 installed=
 # Both sources are named kit. Target the parent so an arriving directory can't
 # become a container for the move. BSD and GNU mv -n can skip with status zero.
@@ -65,22 +38,79 @@ cleanup() {
   fi
   rm -rf "$w"
 }
-trap cleanup EXIT
-# Rebuild just the tracked kit entries without the checkout's assume-unchanged
-# flags or cached stat data. Never refresh or change the source index.
-git -C "$here" ls-files --stage -z -- kit |
-  GIT_INDEX_FILE="$w/index" git -C "$here" -c core.splitIndex=false -c core.ignoreStat=false update-index -z --index-info
-GIT_INDEX_FILE="$w/index" git -C "$here" -c core.filemode=true diff --quiet "$tag" -- kit ||
-  { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
 
-# Preserve group and other restrictions from both masks, but keep the owner's
-# executable bit from the tag. Git defaults to 0002 and also accepts "user".
-mask=$(umask)
-if [ "$(git -C "$here" config --default 0002 --get tar.umask)" != user ]; then
-  archive_mask=$(git -C "$here" config --int --default 2 --get tar.umask)
-  mask=$((mask | (archive_mask & 0077)))
+if [ -n "$check" ]; then
+  # Read the version only from a real directory and a regular file.
+  if [ -L "$to" ] || [ ! -d "$to" ] || [ -L "$to/VERSION" ] || [ ! -f "$to/VERSION" ]; then
+    echo "$to must be a directory with a regular VERSION file" >&2
+    exit 1
+  fi
+  v=v$(cat "$to/VERSION")
+  w=$(mktemp -d)
+  mask=0022
+else
+  if [ "$to" -ef "$here/kit" ]; then echo "refusing to replace the source kit" >&2; exit 1; fi
+  replace=
+  if [ -e "$to" ] || [ -L "$to" ]; then
+    # Keep a reference to the directory we validate, even if another writer replaces it.
+    [ ! -L "$to" ] && cd -P "$to" && is_kit . || { echo "$to is not a copy of the kit" >&2; exit 1; }
+    replace=1
+  fi
+  v=v$(cat "$here/kit/VERSION")
+  # Stage on the destination filesystem. Keep the old tree until the second rename succeeds.
+  w=$(mktemp -d "$repo/.bkit.XXXXXXXX")
 fi
-git -C "$here" -c tar.umask="$mask" archive "$tag" kit | tar xp -C "$w"
+trap cleanup EXIT
+tag=$(git -C "$here" rev-parse --verify "refs/tags/$v^{commit}")
+if [ -z "$check" ]; then
+  # Rebuild just the tracked kit entries without the checkout's assume-unchanged
+  # flags or cached stat data. Never refresh or change the source index.
+  git -C "$here" ls-files --stage -z -- kit |
+    GIT_INDEX_FILE="$w/index" git -C "$here" -c core.splitIndex=false -c core.ignoreStat=false update-index -z --index-info
+  GIT_INDEX_FILE="$w/index" git -C "$here" -c core.filemode=true diff --quiet "$tag" -- kit ||
+    { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
+
+  # Preserve group and other restrictions from both masks, but keep the owner's
+  # executable bit from the tag. Git defaults to 0002 and also accepts "user".
+  mask=$(umask)
+  if [ "$(git -C "$here" config --default 0002 --get tar.umask)" != user ]; then
+    archive_mask=$(git -C "$here" config --int --default 2 --get tar.umask)
+    mask=$((mask | (archive_mask & 0077)))
+  fi
+fi
+
+# Archive the tree so export-subst cannot expand commit placeholders. Check the
+# extracted files against the tag before trusting an archive subject to export-ignore.
+git -C "$here" -c tar.umask="$mask" archive "$tag^{tree}" kit | tar xp -C "$w"
+# Compare raw blobs: a Git diff could normalize away changes such as CRLF conversion.
+git -C "$here" ls-tree -rz "$tag" -- kit |
+while IFS= read -r -d '' entry; do
+  path=${entry#*$'\t'}
+  meta=${entry%%$'\t'*}
+  file=$w/$path
+  case ${meta%% *} in
+    100644|100755)
+      [ -f "$file" ] && [ ! -L "$file" ] || exit 1
+      mode=100644
+      executable=$(find "$file" -perm -100 -print) || exit 1
+      if [ -n "$executable" ]; then mode=100755; fi
+      [ "$mode" = "${meta%% *}" ] || exit 1
+      git -C "$here" cat-file blob "${meta##* }" | cmp -s - "$file" || exit 1 ;;
+    120000)
+      [ -L "$file" ] || exit 1
+      { git -C "$here" cat-file blob "${meta##* }" && echo; } | cmp -s - <(readlink "$file") || exit 1 ;;
+    *) exit 1 ;;
+  esac
+done || { echo "archived kit differs from $v; check Git export attributes" >&2; exit 1; }
+
+if [ -n "$check" ]; then
+  # Recursive diff catches extra directories and special files. Git also checks the executable bit.
+  diff -r --no-dereference "$w/kit" "$to"
+  git diff --no-index --no-ext-diff --no-textconv --summary -- "$w/kit" "$to"
+  echo "kit $v, unchanged"
+  exit
+fi
+
 is_kit "$w/kit" && [ "v$(cat "$w/kit/VERSION")" = "$v" ] || { echo "invalid kit in $v" >&2; exit 1; }
 if [ -n "$replace" ]; then
   mkdir "$w/previous"
