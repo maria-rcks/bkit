@@ -4,7 +4,7 @@ set -u
 export TMPDIR="$(realpath -e "${TMPDIR:-/tmp}")"
 [ -n "$TMPDIR" ] || exit 1
 unset CDPATH
-cd -P -- "$(dirname "$0")" || exit
+case $0 in */*) cd -P -- "${0%/*}/" || exit ;; esac
 t=$(mktemp -d) || exit 1
 trap 'rm -rf "$t"' EXIT
 # Exercise releases in a disposable repository, independent of the checkout's tags and build tools.
@@ -27,6 +27,27 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh "$dest"
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
+
+  # A trailing newline belongs to the directory name, including after resolving a link.
+  (
+    cd "$t"
+    newline=$'tool\n'
+    cp -R "$dest" tool
+    cp -R "$dest" "$newline"
+    ln -s "$newline" via
+    cp -R release $'source\n'
+    for path in "$newline" via; do
+      echo stale > "$newline/kit/old"
+      if release/copy.sh --check "$path" >/dev/null; then exit 1; fi
+      echo keep > tool/kit/marker
+      release/copy.sh "$path" >/dev/null
+      [ "$(cat tool/kit/marker)" = keep ]
+      [ ! -e "$newline/kit/old" ]
+      release/copy.sh --check "$path"
+      rm tool/kit/marker
+    done
+    $'source\n/copy.sh' --check "$newline"
+  )
 
   # Resolve both the script and consumer from the caller's directory, even with CDPATH.
   (
