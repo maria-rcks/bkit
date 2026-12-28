@@ -67,12 +67,22 @@ trap 'rm -rf "$t"' EXIT
   [ "$(git -C "$bare" rev-parse 'HEAD^{commit}')" = "$tip" ]
   rm "$bare/HEAD"
   mv "$t/saved-head" "$bare/HEAD"
+  # Linked refs do not protect the only copy of the local objects.
+  mv "$bare/refs" "$t/refs"
+  ln -s "$t/refs" "$bare/refs"
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(git -C "$bare" rev-parse 'refs/heads/local^{commit}')" = "$tip" ]
+  rm "$bare/refs"
+  mv "$t/refs" "$bare/refs"
   mv "$bare" "$t/bare"
   ln -s "$t/bare" "$bare"
   cp "$t/bare/HEAD" "$sub/HEAD"
   ln -s "$t/bare/objects" "$sub/objects"
   ln -s "$t/bare/refs" "$sub/refs"
   echo ordinary > "$dest/kit/HEAD"
+  echo ordinary > "$dest/kit/vendor/HEAD"
+  mkdir "$dest/kit/vendor/objects"
+  ln -s "$t/bare/refs" "$dest/kit/vendor/refs"
   mkdir "$dest/kit/objects" "$dest/kit/refs"
   mkdir "$dest/kit/example/objects" "$dest/kit/example/refs"
   ln -s "$t/bare/HEAD" "$dest/kit/example/HEAD"
