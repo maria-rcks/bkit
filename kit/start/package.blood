@@ -11,6 +11,8 @@ Package {
             "kit_has_avx2",
             "getauxval",
             "strrchr",
+            "strcmp",
+            "stat",
             "memcpy",
             "memccpy",
             "execve",

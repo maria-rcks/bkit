@@ -8,6 +8,8 @@ extern service StartSys {
     fn real_main(argc: i32, argv: u64, envp: u64) -> i32 = "__real_main";
     fn getauxval(kind: u64) -> u64 = "getauxval";
     fn strrchr(s: u64, c: i32) -> u64 = "strrchr";
+    fn strcmp(a: u64, b: u64) -> i32 = "strcmp";
+    fn stat(@ptr path: [u8], @ptr mut result: [u64]) -> i32 = "stat";
     fn read_u64(@ptr mut dst: [u64], src: u64, n: u64) -> u64 = "memcpy";
     fn copy_cstr(@ptr mut dst: [u8], src: u64, stop: i32, n: u64) -> u64 = "memccpy";
     fn execve(@ptr path: [u8], argv: u64, envp: u64) -> i32 = "execve";
@@ -36,39 +38,39 @@ priv fn dir_bytes(idx: u64) -> [u8] {
 }
 
 @overflow(wrap)
-priv fn try_name(base: u64, argv: u64, envp: u64) needs { StartSys } {
-    let name_buf: [u8; 300] = [0u8; 300]
-    let has_name = base != 0u64
-    if has_name {
-        let _ = StartSys.copy_cstr(mut name_buf, base, 0i32, 299u64)
-        name_buf[299] = 0u8
-    }
+priv fn try_name(base: u64, own: [u64], argv: u64, envp: u64) needs { StartSys } {
+    if base == 0u64 { return }
+    let name: [u8; 256] = [0u8; 256]
+    if StartSys.copy_cstr(mut name, base, 0i32, 256u64) == 0u64 || name[0] == 0u8 { return }
     let buf: [u8; 300] = [0u8; 300]
+    let candidate: [u64; 18] = [0u64; 18]
     let d: u64 = 0u64
     while d < 4u64 {
         let dir = dir_bytes(d)
-        let dlen = dir.len()
         let n: u64 = 0u64
-        while n < dlen && n < 299u64 {
+        while n < dir.len() {
             buf[n] = dir[n]
             n = n + 1u64
         }
-        if has_name {
-            let j: u64 = 0u64
-            while n < 299u64 && j < 299u64 {
-                let ch = name_buf[j]
-                if ch == 0u8 { break }
-                buf[n] = ch
-                n = n + 1u64
-                j = j + 1u64
-            }
+        let j: u64 = 0u64
+        while j < 256u64 {
+            buf[n + j] = name[j]
+            if name[j] == 0u8 { break }
+            j = j + 1u64
         }
-        if n < 300u64 {
-            buf[n] = 0u8
+        if StartSys.stat(buf, mut candidate) == 0i32 && (candidate[0] != own[0] || candidate[1] != own[1]) {
+            let _ = StartSys.execve(buf, argv, envp)
         }
-        let _ = StartSys.execve(buf, argv, envp)
         d = d + 1u64
     }
+}
+
+@overflow(wrap)
+priv fn self_stat(execfn: u64, mut own: [u64]) -> bool needs { StartSys } {
+    if StartSys.stat("/proc/self/exe\0", mut own) == 0i32 { return true }
+    // A minimal root may lack procfs. AT_EXECFN still names the file used to start us.
+    let path: [u8; 4096] = [0u8; 4096]
+    execfn != 0u64 && StartSys.copy_cstr(mut path, execfn, 0i32, 4096u64) != 0u64 && StartSys.stat(path, mut own) == 0i32
 }
 
 @cold
@@ -80,8 +82,16 @@ priv fn fallback_exec(argc: i32, argv: u64, envp: u64) -> i32 needs { StartSys }
     if argc > 0i32 && argv != 0u64 {
         let _ = StartSys.read_u64(mut argv0_slot, argv, 8u64)
     }
-    try_name(basename_addr(execfn), argv, envp)
-    try_name(basename_addr(argv0_slot[0]), argv, envp)
+    // Linux x86-64 struct stat is 18 words, starting with device and inode.
+    let own: [u64; 18] = [0u64; 18]
+    if self_stat(execfn, mut own) {
+        let first = basename_addr(execfn)
+        let second = basename_addr(argv0_slot[0])
+        try_name(first, own, argv, envp)
+        if second != 0u64 && (first == 0u64 || StartSys.strcmp(first, second) != 0i32) {
+            try_name(second, own, argv, envp)
+        }
+    }
     let _ = StartSys.write_fd(2i32, "this processor lacks AVX2, and the original is missing\n")
     StartSys.exit_now(127i32)
     127i32

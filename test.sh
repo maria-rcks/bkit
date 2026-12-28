@@ -41,4 +41,13 @@ is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -n x 2>&1; echo $?)
 if command -v qemu-x86_64 > /dev/null; then # what a processor without AVX2 does
   is "an old processor gets the original" "$(qemu-x86_64 -cpu Nehalem -strace "$e" a 2>&1 | grep -c 'execve("/usr/bin/echo"')" 1
 fi
+# Exercise the baseline gate even on AVX2 hosts. Only the temporary copy sees these search paths.
+sed -i '/^int kit_has_avx2(void) {/a\  return 0;' kit/start.c || exit 1
+sed -i 's|"/usr/bin/"|"./one/"|; s|"/bin/"|"./two/"|; s|"/usr/sbin/"|"./three/"|; s|"/sbin/"|"./four/"|' kit/start/start.blood || exit 1
+QUICK=1 kit/build.sh "$t/gate" example becho.main || exit 1
+mkdir "$t/one" "$t/two" "$t/decoy" && ln -s "$o" "$t/decoy/gate" && ln "$t/gate" "$t/one/gate" && ln -s "$o" "$t/two/echo" || exit 1
+is "the gate skips itself and ignores PATH" "$(cd "$t" && ulimit -f 1024 && timeout 5 strace -qq -e trace=%file -o gate.log -E PATH=:decoy:: ./gate 2>&1; echo $?)" "this processor lacks AVX2, and the original is missing
+127"
+is "the gate checks each folder once" "$(grep -Ec '"\./(one|two|three|four)/gate"' "$t/gate.log")" 4
+is "a distinct argv[0] still finds the original" "$(cd "$t" && timeout 5 bash -c 'PATH=:: exec -a other/echo ./gate -n ok'; echo $?)" ok0
 exit $bad
