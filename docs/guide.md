@@ -7,23 +7,28 @@ bkit holds the two things they all need:
 - **Becoming the original.** The process turns into the original program, with the same words, folder, environment and open files. `BLOOD_TOOLS_OFF=1` sends every call there.
 - **Builds that start fast.** One script links a small static Linux binary, another builds for Apple silicon.
 
-On a Linux x86-64 virtual machine, an `echo` built with it takes 182 µs per call where GNU's takes 433 µs and BusyBox's takes 324 µs. A call handed over takes 589 µs (slower than GNU's 439 µs), so a tool has to answer its common calls itself to be worth using. See [numbers.md](numbers.md).
+The [benchmark published December 26, 2026](numbers.md) reported a 182 µs median for a native call, 589 µs for handover and 587 µs with replacements disabled. Both fallback cases were slower than GNU `echo`. The measurements predate the startup and lookup changes on `main`.
 
 ## Use it in a tool
 
+The kit on `main` has changed since [v0.1.0](https://github.com/maria-rcks/bkit/tree/v0.1.0), although `kit/VERSION` still says `0.1.0`. The copy command refuses to replace a destination when the source differs from its tag. To try current `main`, build the [example](../example/main.blood) in this checkout with `kit/build.sh ./echo example becho.main`.
+
+For a project without a `kit` directory, run these commands from the bkit repository to extract and verify the published release. Its [workspace](https://github.com/maria-rcks/bkit/blob/v0.1.0/workspace.blood) pins Blood 0.0.19.
+
 ```sh
-./copy.sh ../mytool            # puts the kit into ../mytool/kit
-./copy.sh --check ../mytool    # is that copy still the released one?
+mkdir ../mytool/kit &&
+  git archive v0.1.0:kit | tar -x -C ../mytool/kit &&
+  ./copy.sh --check ../mytool
 ```
 
-The copy comes from the release tag. Untracked files stay in the source checkout. The script replaces the entire destination kit, including local edits, after staging the release beside it. If the final rename fails, it restores the previous kit or prints its backup path if restoration fails. Run `./test.sh --copy` to check this in a disposable repository.
+When the source kit matches its release tag, the current `./copy.sh ../mytool` stages the tagged files beside the destination and replaces the entire kit, including local edits. Untracked source files stay in the checkout. If the final rename fails, the script restores the previous kit or prints its backup path if restoration fails. Run `./test.sh --copy` to check this in a disposable repository.
 
 A copy keeps every tool's repository complete: it builds without network access. List the folder in `workspace.blood`, next to your tool:
 
 ```
 Workspace {
     members: [".", "kit"]
-    toolchain: "0.0.22"
+    toolchain: "0.0.19"
 }
 ```
 
@@ -33,7 +38,7 @@ and name it in the tool's `package.blood`:
 deps: [Dep { name: "bkit", allow_ffi: true }]
 ```
 
-Then build with `kit/build.sh ./mytool . mytool.main`. [example/](../example) is a complete tool in 25 lines.
+Then build with `kit/build.sh ./mytool . mytool.main`.
 
 The library alone also works as a Git dependency: `source: .Git { url: "...", tag: "v0.1.0", path: "kit" }`, with `caps: [.Env, .Fs, .Process, .Stdio]`.
 
@@ -50,7 +55,7 @@ The bos build fetches bkit for its source inventory. Commands with their own sta
 
 If the absolute override names the running tool, even through a symlink or hard link, `Original.path` skips it and searches the usual folders. A missing or inaccessible absolute override still fails with status 126.
 
-## What the Linux build does
+## What the Linux build on main does
 
 | Step | Why |
 |---|---|

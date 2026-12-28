@@ -1,4 +1,6 @@
-# Numbers
+# Echo benchmark published December 26, 2026
+
+[Commit `612553b`](https://github.com/maria-rcks/bkit/commit/612553bc90e7565343043e547c6d10d189a02dc2) published these results. The report does not identify the exact source revision tested. The [Linux startup fallback](https://github.com/maria-rcks/bkit/commit/e4944b5a90c898bfb10b28adb52fc2d95405598f) and [original lookup](https://github.com/maria-rcks/bkit/commit/e385a52cc9de40c686ee2f50ce86794ab7e58d8b) changed afterward. These measurements do not describe current `main`.
 
 Median wall-clock time per call of the `example` `echo` tool and available equivalents on a Linux x86-64 virtual machine, in microseconds. Lower is better.
 
@@ -14,7 +16,7 @@ Median wall-clock time per call of the `example` `echo` tool and available equiv
 
 ## Handover and disabled calls (losses)
 
-When `bkit` does not cover a call (or `BLOOD_TOOLS_OFF=1` is set), it starts up and then `execv`s `/usr/bin/echo`, so it is slower than calling GNU `echo` or BusyBox `echo` directly.
+For both `-n` and `BLOOD_TOOLS_OFF=1`, the example started up and then ran `/usr/bin/echo` through `execv`. Both cases were slower than calling GNU `echo` or BusyBox `echo` directly.
 
 | Case | Tool | Median (µs) | IQR (µs) | vs GNU `echo` |
 |---|---|---:|---:|---:|
