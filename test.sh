@@ -30,6 +30,18 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
 
+  # A checkout can have the same manifest as a vendored kit.
+  for marker in .git/HEAD .git; do
+    if [ "$marker" = .git/HEAD ]; then mkdir "$dest/kit/.git"; fi
+    echo keep > "$dest/kit/$marker"
+    if ./copy.sh --check "$dest" >/dev/null; then exit 1; fi
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    [ "$(cat "$dest/kit/$marker")" = keep ]
+    rm "$dest/kit/$marker"
+    if [ "$marker" = .git/HEAD ]; then rmdir "$dest/kit/.git"; fi
+  done
+  ./copy.sh --check "$dest"
+
   # Git can normalize CRLF to the tagged LF bytes during a working-tree diff.
   git show HEAD:kit/build.sh | awk '{ printf "%s\r\n", $0 }' > kit/build.sh
   echo keep > "$dest/kit/previous"

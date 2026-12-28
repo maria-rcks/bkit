@@ -127,6 +127,11 @@ fi
 
 is_kit "$w/kit" && [ "v$(cat "$w/kit/VERSION")" = "$v" ] || { echo "invalid kit in $v" >&2; exit 1; }
 if [ -n "$replace" ]; then
+  # Check the pinned directory for both standalone and linked Git checkouts.
+  if [ -e .git ] || [ -L .git ]; then
+    echo "refusing to replace $to containing .git" >&2
+    exit 1
+  fi
   mkdir "$w/previous"
   mv "$to" "$w/previous/"
   if [ -L "$w/previous/kit" ] || [ ! "$w/previous/kit" -ef . ]; then
