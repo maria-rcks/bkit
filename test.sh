@@ -94,8 +94,8 @@ trap 'rm -rf "$t"' EXIT
   detached=$(git -C "$t/bare" -c user.name=fixture -c user.email=fixture@example.invalid commit-tree "$tree" -m detached)
   git --git-dir="$sub" update-ref --no-deref HEAD "$detached"
   [ -z "$(git --git-dir="$sub" for-each-ref)" ]
-  for ending in lf crlf; do
-    if [ "$ending" = crlf ]; then printf '%s\r\n' "$detached" > "$sub/HEAD"; fi
+  for suffix in '' $'\r' '  ' $'\t' $' \t '; do
+    printf '%s%s\n' "$detached" "$suffix" > "$sub/HEAD"
     [ "$(git --git-dir="$sub" rev-parse 'HEAD^{commit}')" = "$detached" ]
     if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
     [ "$(git --git-dir="$sub" rev-parse 'HEAD^{commit}')" = "$detached" ]

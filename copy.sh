@@ -141,8 +141,7 @@ if [ -n "$replace" ]; then
         # Without local packed refs, only a detached HEAD holds a local tip.
         [ ! -L "$marker" ] || continue
         tip=$(head -c 65 "$marker")
-        tip=${tip%$'\r'}
-        [[ $tip =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]] || continue
+        [[ $tip =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})[[:space:]]*$ ]] || continue
       fi
       [ -L "$dir/objects" ] || [ -d "$dir/objects" ] || continue
       [ -L "$dir/refs" ] || [ -d "$dir/refs" ] || continue
