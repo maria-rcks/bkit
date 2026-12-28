@@ -104,13 +104,18 @@ while IFS= read -r -d '' entry; do
       executable=$(find "$file" -perm -100 -print) || exit 1
       if [ -n "$executable" ]; then mode=100755; fi
       [ "$mode" = "${meta%% *}" ] || exit 1
-      git -C "$here" cat-file blob "${meta##* }" | cmp -s - "$file" || exit 1 ;;
+      git -C "$here" cat-file blob "${meta##* }" | cmp -s - "$file" || exit 1
+      # The source diff can hide edits through Git's clean filters.
+      if [ -z "$check" ] && ! cmp -s "$file" "$here/$path"; then
+        echo "$path differs from the raw bytes in $v" >&2
+        exit 1
+      fi ;;
     120000)
       [ -L "$file" ] || exit 1
       { git -C "$here" cat-file blob "${meta##* }" && echo; } | cmp -s - <(readlink "$file") || exit 1 ;;
     *) exit 1 ;;
   esac
-done || { echo "archived kit differs from $v; check Git export attributes" >&2; exit 1; }
+done || { echo "kit verification failed for $v; check source files and Git attributes" >&2; exit 1; }
 
 if [ -n "$check" ]; then
   # Recursive diff catches extra directories and special files. Git also checks the executable bit.

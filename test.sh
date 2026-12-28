@@ -30,6 +30,23 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
 
+  # Git can normalize CRLF to the tagged LF bytes during a working-tree diff.
+  git show HEAD:kit/build.sh | awk '{ printf "%s\r\n", $0 }' > kit/build.sh
+  echo keep > "$dest/kit/previous"
+  for setting in autocrlf attributes; do
+    if [ "$setting" = autocrlf ]; then
+      git config core.autocrlf input
+    else
+      git config --unset core.autocrlf
+      echo 'kit/build.sh text' > .gitattributes
+    fi
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    [ "$(cat "$dest/kit/previous")" = keep ]
+  done
+  rm .gitattributes "$dest/kit/previous"
+  ./copy.sh --check "$dest"
+  git show HEAD:kit/build.sh > kit/build.sh
+
   # A regular file containing the link text is not the tagged symlink.
   for links in false true; do
     git config core.symlinks "$links"
