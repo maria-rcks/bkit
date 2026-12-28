@@ -21,9 +21,13 @@ export GIT_NO_REPLACE_OBJECTS=1
 # Staging directories must remain accessible to their owner, including during cleanup.
 umask u=rwx
 is_kit() {
+  # Released manifests start with Package { name: "bkit". Never search inside dependencies.
   [ -d "$1" ] && [ ! -L "$1" ] && [ -f "$1/VERSION" ] && [ ! -L "$1/VERSION" ] &&
     [ -f "$1/package.blood" ] && [ ! -L "$1/package.blood" ] &&
-    grep -Eq '^[[:space:]]*name:[[:space:]]*"bkit"' "$1/package.blood"
+    awk '
+      { sub(/\/\/.*/, ""); manifest = manifest " " $0 }
+      END { exit !(manifest ~ /^[[:space:]]*Package[[:space:]]*[{][[:space:]]*name[[:space:]]*:[[:space:]]*"bkit"([[:space:],}]|$)/) }
+    ' "$1/package.blood"
 }
 installed=
 # Both sources are named kit. Target the parent so an arriving directory can't

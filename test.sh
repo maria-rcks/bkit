@@ -275,6 +275,22 @@ SH
   echo keep > "$t/other/kit/VERSION"
   if ./copy.sh "$t/other" 2>/dev/null; then exit 1; fi
   [ "$(cat "$t/other/kit/VERSION")" = keep ]
+  # A package that depends on bkit is not a vendored copy of bkit.
+  cp kit/VERSION "$t/other/kit/VERSION"
+  cat > "$t/other/kit/package.blood" <<'BLOOD'
+Package {
+    name: "other"
+    src: "."
+    deps: [Dep {
+        name: "bkit",
+        source: .Path { path: "../../release/kit" },
+        allow_ffi: true
+    }]
+}
+BLOOD
+  echo keep > "$t/other/kit/local"
+  if ./copy.sh "$t/other" 2>/dev/null; then exit 1; fi
+  [ "$(cat "$t/other/kit/local")" = keep ]
   echo "ok    copy a released kit and preserve the destination on failure"
 )
 if [ $? -ne 0 ]; then echo "FAIL  copy.sh"; exit 1; fi
