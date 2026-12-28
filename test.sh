@@ -90,6 +90,14 @@ trap 'rm -rf "$t"' EXIT
   if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
   [ "$(git --git-dir="$sub" rev-parse 'HEAD^{commit}')" = "$tip" ]
   mv "$sub/packed-refs" "$t/bare/packed-refs"
+  # A detached HEAD can be the only reference to a commit.
+  detached=$(git -C "$t/bare" -c user.name=fixture -c user.email=fixture@example.invalid commit-tree "$tree" -m detached)
+  git --git-dir="$sub" update-ref --no-deref HEAD "$detached"
+  [ -z "$(git --git-dir="$sub" for-each-ref)" ]
+  [ "$(git --git-dir="$sub" rev-parse 'HEAD^{commit}')" = "$detached" ]
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(git --git-dir="$sub" rev-parse 'HEAD^{commit}')" = "$detached" ]
+  cp "$t/bare/HEAD" "$sub/HEAD"
   echo ordinary > "$dest/kit/HEAD"
   echo ordinary > "$dest/kit/vendor/HEAD"
   mkdir "$dest/kit/vendor/objects"

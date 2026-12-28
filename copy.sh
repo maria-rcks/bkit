@@ -136,9 +136,12 @@ if [ -n "$replace" ]; then
       # Validate the exact directory, without discovering a parent repository
       # or letting Git follow linked storage outside the tree.
       dir=${marker%/*}
-      if [ -L "$dir/objects" ] && [ -L "$dir/refs" ]; then
-        # Packed branch tips live beside refs, even when both directories are linked.
-        [ ! -L "$dir/packed-refs" ] && [ -f "$dir/packed-refs" ] || continue
+      if [ -L "$dir/objects" ] && [ -L "$dir/refs" ] &&
+         { [ -L "$dir/packed-refs" ] || [ ! -f "$dir/packed-refs" ]; }; then
+        # Without local packed refs, only a detached HEAD holds a local tip.
+        [ ! -L "$marker" ] || continue
+        tip=$(head -c 65 "$marker")
+        [[ $tip =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})$ ]] || continue
       fi
       [ -L "$dir/objects" ] || [ -d "$dir/objects" ] || continue
       [ -L "$dir/refs" ] || [ -d "$dir/refs" ] || continue
