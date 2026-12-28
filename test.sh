@@ -111,7 +111,19 @@ trap 'rm -rf "$t"' EXIT
   if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
   [ "$(git --git-dir="$sub" rev-parse 'HEAD@{1}^{commit}')" = "$detached" ]
   mv "$sub/logs" "$t/saved-logs"
-  ln -s "$t/saved-logs" "$sub/logs"
+  # A branch that isn't checked out can have its own recovery point without logs/HEAD.
+  for revision in "$detached" "$tip"; do
+    git --git-dir="$sub" -c user.name=fixture -c user.email=fixture@example.invalid \
+      update-ref --create-reflog refs/heads/topic "$revision"
+  done
+  [ ! -e "$sub/logs/HEAD" ]
+  [ "$(git --git-dir="$sub" rev-parse 'topic@{1}^{commit}')" = "$detached" ]
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(git --git-dir="$sub" rev-parse 'topic@{1}^{commit}')" = "$detached" ]
+  mv "$sub/logs/refs/heads/topic" "$t/topic"
+  ln -s "$t/topic" "$sub/logs/refs/heads/topic"
+  ln -s "$t/saved-logs" "$sub/logs/refs/heads/external"
+  ln -s "$t/saved-logs/HEAD" "$sub/logs/HEAD"
   echo ordinary > "$dest/kit/HEAD"
   echo ordinary > "$dest/kit/vendor/HEAD"
   mkdir "$dest/kit/vendor/objects"

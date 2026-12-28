@@ -137,13 +137,18 @@ if [ -n "$replace" ]; then
       # or letting Git follow linked storage outside the tree.
       dir=${marker%/*}
       if [ -L "$dir/objects" ] && [ -L "$dir/refs" ] &&
-         { [ -L "$dir/packed-refs" ] || [ ! -f "$dir/packed-refs" ]; } &&
-         { [ -L "$dir/logs" ] || [ -L "$dir/logs/HEAD" ] ||
-           [ ! -f "$dir/logs/HEAD" ] || [ ! -s "$dir/logs/HEAD" ]; }; then
-        # Even without local packed refs or a HEAD reflog, HEAD may be detached.
-        [ ! -L "$marker" ] || continue
-        tip=$(head -c 65 "$marker")
-        [[ $tip =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})[[:space:]]*$ ]] || continue
+         { [ -L "$dir/packed-refs" ] || [ ! -f "$dir/packed-refs" ]; }; then
+        # Reflogs can retain old tips even when all current branches are external.
+        logs=
+        if [ ! -L "$dir/logs" ] && [ -d "$dir/logs" ]; then
+          logs=$(cd -P "$dir" && find -P logs -type f -size +0c \
+            \( -path logs/HEAD -o -path 'logs/refs/heads/*' \) -print) || exit 1
+        fi
+        if [ -z "$logs" ]; then
+          [ ! -L "$marker" ] || continue
+          tip=$(head -c 65 "$marker")
+          [[ $tip =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})[[:space:]]*$ ]] || continue
+        fi
       fi
       [ -L "$dir/objects" ] || [ -d "$dir/objects" ] || continue
       [ -L "$dir/refs" ] || [ -d "$dir/refs" ] || continue
