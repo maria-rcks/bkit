@@ -28,6 +28,29 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
 
+  # A consumer hook can export its repository and have a conflicting release tag.
+  (
+    cp -R "$dest" "$t/consumer"
+    cd "$t/consumer"
+    git init -q
+    echo '# consumer version' >> kit/build.sh
+    git add kit
+    git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm consumer
+    git tag v0.0.0-test
+    echo keep > unrelated
+    git add unrelated
+    cp .git/index "$t/consumer-index"
+    cp "$t/release/.git/index" "$t/source-index"
+    export GIT_DIR="$PWD/.git" GIT_WORK_TREE="$PWD" GIT_INDEX_FILE="$PWD/.git/index"
+    if ../release/copy.sh --check . >/dev/null; then exit 1; fi
+    ../release/copy.sh .
+    cmp kit/build.sh ../release/kit/build.sh
+    ../release/copy.sh --check .
+    cmp .git/index "$t/consumer-index"
+    cmp ../release/.git/index "$t/source-index"
+    [ "$(cat unrelated)" = keep ]
+  )
+
   # A trailing newline belongs to the directory name, including after resolving a link.
   (
     cd "$t"

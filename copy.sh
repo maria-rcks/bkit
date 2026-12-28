@@ -13,6 +13,9 @@ check=; [ "${1:-}" != --check ] || { check=1; shift; }
 repo=$(cd -P -- "$1/" && printf '%s/' "$PWD")
 repo=${repo%/}
 to=$repo/kit
+# A calling hook's repository variables override git -C, even for tag lookups.
+repo_vars=$(git rev-parse --local-env-vars)
+unset $repo_vars
 # Staging directories must remain accessible to their owner, including during cleanup.
 umask u=rwx
 if [ -n "$check" ]; then
