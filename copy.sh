@@ -67,6 +67,9 @@ if [ -z "$check" ]; then
   # flags or cached stat data. Never refresh or change the source index.
   git -C "$here" ls-files --stage -z -- kit |
     GIT_INDEX_FILE="$w/index" git -C "$here" -c core.splitIndex=false -c core.ignoreStat=false update-index -z --index-info
+  # Check staged changes independently, even if the files on disk match the tag.
+  GIT_INDEX_FILE="$w/index" git -C "$here" diff --cached --quiet "$tag" -- kit ||
+    { echo "the staged kit differs from $v" >&2; exit 1; }
   GIT_INDEX_FILE="$w/index" git -C "$here" -c core.filemode=true diff --quiet "$tag" -- kit ||
     { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
 

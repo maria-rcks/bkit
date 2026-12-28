@@ -29,6 +29,21 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
 
+  # A clean working tree relative to the tag can still hide staged changes.
+  for path in kit/build.sh kit/added; do
+    echo '# staged' >> "$path"
+    git add "$path"
+    if [ "$path" = kit/added ]; then rm "$path"; else git show "HEAD:$path" > "$path"; fi
+    echo keep > "$dest/kit/previous"
+    cp .git/index "$t/staged-index"
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    cmp .git/index "$t/staged-index"
+    [ "$(cat "$dest/kit/previous")" = keep ]
+    git restore --staged -- "$path"
+  done
+  ./copy.sh "$dest"
+  ./copy.sh --check "$dest"
+
   # Local archive attributes must not redefine a release, even for --check.
   cp .git/index "$t/index"
   echo keep > "$dest/kit/previous"
