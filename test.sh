@@ -27,6 +27,22 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
 
+  # Neither mask should strip owner access or expose a private kit.
+  for masks in 0133:0022 0022:0177 0077:0022 user:0077; do
+    git config tar.umask "${masks%:*}"
+    (
+      umask "${masks#*:}"
+      ./copy.sh "$dest"
+      ./copy.sh --check "$dest"
+    )
+    [ -x "$dest/kit/build.sh" ] && [ -x "$dest/kit/build-mac.sh" ] || exit 1
+    if [ "$masks" != 0133:0022 ]; then
+      unexpected=$(find "$dest/kit" \( -type d ! -perm 700 -o -type f ! -perm 600 ! -perm 700 \) -print)
+      [ -z "$unexpected" ]
+    fi
+  done
+  git config --unset tar.umask
+
   # Equal bytes do not make a non-executable script or a link a released file.
   chmod -x "$dest/kit/build.sh"
   if ./copy.sh --check "$dest" >/dev/null; then exit 1; fi

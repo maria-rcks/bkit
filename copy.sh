@@ -7,6 +7,8 @@ here=$(cd "$(dirname "$0")" && pwd); check=; [ "${1:-}" != --check ] || { check=
 [ $# -eq 1 ] && [ -d "$1" ] || { sed -n 3,4p "$0" >&2; exit 2; }
 repo=$(cd -- "$1" && pwd -P)
 to=$repo/kit
+# Staging directories must remain accessible to their owner, including during cleanup.
+umask u=rwx
 if [ -n "$check" ]; then
   # Read the version only from a real directory and a regular file.
   if [ -L "$to" ] || [ ! -d "$to" ] || [ -L "$to/VERSION" ] || [ ! -f "$to/VERSION" ]; then
@@ -56,7 +58,14 @@ cleanup() {
   rm -rf "$w"
 }
 trap cleanup EXIT
-git -C "$here" archive "$tag" kit | tar x -C "$w"
+# Preserve group and other restrictions from both masks, but keep the owner's
+# executable bit from the tag. Git defaults to 0002 and also accepts "user".
+mask=$(umask)
+if [ "$(git -C "$here" config --default 0002 --get tar.umask)" != user ]; then
+  archive_mask=$(git -C "$here" config --int --default 2 --get tar.umask)
+  mask=$((mask | (archive_mask & 0077)))
+fi
+git -C "$here" -c tar.umask="$mask" archive "$tag" kit | tar xp -C "$w"
 is_kit "$w/kit" && [ "v$(cat "$w/kit/VERSION")" = "$v" ] || { echo "invalid kit in $v" >&2; exit 1; }
 if [ -n "$replace" ]; then
   mkdir "$w/previous"
