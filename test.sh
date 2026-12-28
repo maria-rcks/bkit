@@ -20,6 +20,7 @@ trap 'rm -rf "$t"' EXIT
   cd "$t/release"
   git init -q
   echo '# $Format:%H$' >> kit/build.sh
+  ln -s build.sh kit/link
   git add kit
   git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm fixture
   git tag v0.0.0-test
@@ -28,6 +29,21 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh "$dest"
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
+
+  # A regular file containing the link text is not the tagged symlink.
+  for links in false true; do
+    git config core.symlinks "$links"
+    echo keep > "$dest/kit/previous"
+    rm kit/link
+    printf build.sh > kit/link
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    [ "$(cat "$dest/kit/previous")" = keep ]
+    rm kit/link
+    ln -s build.sh kit/link
+    ./copy.sh "$dest"
+    [ "$(readlink "$dest/kit/link")" = build.sh ]
+    ./copy.sh --check "$dest"
+  done
 
   # A local replacement commit must not redefine the release for either command.
   (

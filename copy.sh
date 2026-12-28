@@ -72,7 +72,7 @@ if [ -z "$check" ]; then
   # Check staged changes independently, even if the files on disk match the tag.
   GIT_INDEX_FILE="$w/index" git -C "$here" diff --cached --quiet "$tag" -- kit ||
     { echo "the staged kit differs from $v" >&2; exit 1; }
-  GIT_INDEX_FILE="$w/index" git -C "$here" -c core.filemode=true diff --quiet "$tag" -- kit ||
+  GIT_INDEX_FILE="$w/index" git -C "$here" -c core.filemode=true -c core.symlinks=true diff --quiet "$tag" -- kit ||
     { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
 
   # Preserve group and other restrictions from both masks, but keep the owner's
