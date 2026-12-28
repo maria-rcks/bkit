@@ -1,5 +1,25 @@
 # Echo benchmarks
 
+## Literal operands with `-e`
+
+The echo example now writes short literal `-e` calls directly. A trace of `-e hello` showed one write and no second exec. The example still hands over before writing for backslashes, another leading option, explicit originals, disabled or POSIX mode, closed streams and payloads of 4,096 bytes or more. This change affects only the example.
+
+Median wall time in microseconds for two interleaved runs on December 28, 2026. Each run used 20 warmups and 504 rounds per case, reversing the rotation direction for the second run. The machine and full LTO build settings match the newline suppression study below. The harness used Python `os.posix_spawn` and `os.wait4`, with `echo` as the process name.
+
+| Arguments | Baseline `847d7a9` | Literal operands | GNU echo 9.7 |
+|---|---:|---:|---:|
+| `-e hello` | 969 / 983 | 296 / 295 | 712 / 723 |
+| `hello world` | 294 / 294 | 287 / 303 | 707 / 724 |
+| `-n hello` | 290 / 297 | 288 / 302 | 719 / 727 |
+| Disabled `-e hello` | 963 / 964 | 971 / 971 | 713 / 729 |
+| `-e 'a\tb'` | 964 / 980 | 956 / 961 | 719 / 733 |
+| `-e` and 128 copies of `word` | 1,137 / 1,139 | 454 / 452 | 760 / 761 |
+| `-e` and one 8,192-byte word | 1,020 / 1,041 | 1,027 / 1,043 | 748 / 758 |
+
+For `-e hello`, median child CPU time (user plus system) fell from 836 / 850 µs to 215 / 216 µs. GNU used 617 / 624 µs. Median resident memory while blocked writing to a full pipe was 232 KiB for the new example, 1,460 KiB for the baseline after it executed GNU echo and 1,448 KiB for direct GNU echo. These are 15 snapshots per binary from Linux `smaps_rollup`, not process lifetime peaks.
+
+The binary grew from 202,192 to 202,768 bytes. Disabled and 8,192-byte calls slowed by less than 1% in both runs. Plain and `-n` results moved in both directions. BusyBox was unavailable.
+
 ## Shared fallback argument handling
 
 The shared `Original.run` now packs argument bytes into one buffer for `execv`. On Linux, `strace` counted 2 calls to `mprotect` before the second exec for both `-e hello` and `-e` followed by 128 copies of `word`. The baseline made 5 and 132 calls respectively. Both builds still locate the original and start it in the same process.

@@ -1,4 +1,4 @@
-/// `echo` for plain words and leading newline suppression options.
+/// `echo` for plain words, leading `-n` options and literal `-e` operands.
 namespace becho
 
 pub fn main() -> u8 {
@@ -9,9 +9,24 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
     let args = bkit.words()
     let first: u64 = 0
     while first < args.len() && std.bytes.eq(args[first], b"-n") { first += 1 }
-    // Another option can change how every following word is interpreted.
-    let option = first < args.len() && args[first].len() > 0 && args[first].view_of()[0] == '-'
-    if option || bkit.switched_off() || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
+    let newline = first == 0
+    let handover = first < args.len() && args[first].len() > 0 && args[first].view_of()[0] == '-'
+    if handover && newline && std.bytes.eq(args[0], b"-e") {
+        first = 1
+        handover = false
+        // Count separators and the newline. Leave full buffers and escapes to GNU echo.
+        let size: u64 = 0
+        for i in first..args.len() {
+            let word = args[i].view_of()
+            size += word.len + 1
+            if (i == first && word.len > 0 && word[0] == '-') || size > 4096 ||
+                std.bytes.find_byte(word, 0, word.len, '\\') < word.len {
+                handover = true
+                break
+            }
+        }
+    }
+    if handover || bkit.switched_off() || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
         (first > 0 && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }
@@ -20,11 +35,11 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
         if i > first { out.push_byte(' ') }
         out.push_bytes(args[i])
     }
-    // GNU echo can flush a full buffer before close and report a different write error.
-    if first > 0 && out.len() >= 4096 {
+    // GNU echo can report a different write error when its buffer fills.
+    if !newline && out.len() >= 4096 {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }
-    if first == 0 { out.push_byte('\n') }
+    if newline { out.push_byte('\n') }
     if out.len() == 0 { return 0 }
     try { std.sys.Stdio.write_out(out)?; 0 } catch {
         std.sys.IoError { kind, .. } => {

@@ -456,6 +456,17 @@ is "answers a plain call itself" "$(ran "$e" a "b  c"; cat "$t/out")" "0
 a b  c"
 is "becomes the original for the rest" "$(ran "$e" -e 'a\tb'; cat "$t/out")" "1
 $(printf 'a\tb')"
+is "literal -e stays native" "$(ran "$e" -e hello; cat "$t/out")" "0
+hello"
+is "literal -e stops parsing at the first operand" "$(ran "$e" -e "" "$odd" -n)" 0
+is "literal -e preserves bytes and newline" "$(od -c < "$t/out")" "$("$o" -e "" "$odd" -n | od -c)"
+is "a later escape hands over the entire call" "$(ran "$e" -e word 'x\cy'; cat "$t/out")" "1
+word x"
+is "another option after -e goes to the original" "$(ran "$e" -e -n hi)" 1
+is "configured -e goes to the original" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" -e x)" 1
+is "disabled -e goes to the original" "$(BLOOD_TOOLS_OFF=1 ran "$e" -e x)" 1
+is "POSIX -e goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -e x)" 1
+is "closed output with -e goes to the original" "$(ran bash -c '"$1" -e x >&-' _ "$e")" 1
 words=()
 for ((i=0; i<128; i++)); do words+=("$i" "" "$odd" "a b"); done
 BLOOD_TOOLS_OFF=1 "$e" "${words[@]}" > "$t/out" || exit 1
@@ -472,11 +483,13 @@ is "POSIX -n goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -n x)" 1
 is "closed output with -n goes to the original" "$(ran bash -c '"$1" -n x >&-' _ "$e")" 1
 for length in 4095 4096; do
   printf -v word '%*s' "$length" ''
-  "$o" -n "$word" > /dev/full 2>"$t/expected"
-  expected=$?
-  "$e" -n "$word" > /dev/full 2>"$t/actual"
-  is "-n write failure status at $length bytes" "$?" "$expected"
-  is "-n write error at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
+  for option in -n -e; do
+    "$o" "$option" "$word" > /dev/full 2>"$t/expected"
+    expected=$?
+    "$e" "$option" "$word" > /dev/full 2>"$t/actual"
+    is "$option write failure status at $length bytes" "$?" "$expected"
+    is "$option write error at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
+  done
 done
 is "keeps the name it was started under" "$(bash -c 'exec -a some/name "$1" --versio' _ "$e" 2>&1 | head -1)" "$(bash -c 'exec -a some/name "$1" --versio' _ "$o" 2>&1 | head -1)"
 is "BLOOD_TOOLS_OFF=1 turns it off" "$(BLOOD_TOOLS_OFF=1 ran "$e" a)" 1
@@ -503,7 +516,7 @@ b"
 sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
 QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
 [ -x "$t/bkit-echo" ] || exit 1
-is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e x 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e 'x\t' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 # The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
 cp "$t/bkit-echo" "$t/copy" || exit 1
