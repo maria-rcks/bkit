@@ -48,10 +48,33 @@ trap 'rm -rf "$t"' EXIT
   if PATH="$t/bin:$PATH" ./copy.sh "$dest"; then exit 1; fi
   [ "$(cat "$dest/kit/previous")" = keep ]
   rm "$t/bin/tar"
-  printf '#!/bin/sh\ncase "$1" in */.bkit.*/kit) exit 1 ;; esac\nexec /bin/mv "$@"\n' > "$t/bin/mv"
+  cat > "$t/bin/mv" <<'SH'
+#!/bin/sh
+src=$1
+[ "$src" != -n ] || src=$2
+case "$src" in
+  */.bkit.*/previous/kit|*/.bkit.*/previous) step=rollback ;;
+  */.bkit.*/kit) step=install ;;
+  *) exec /bin/mv "$@" ;;
+esac
+if [ "${step:-}" = install ] && [ "${race:-}" != install ]; then exit 1; fi
+if [ -n "${race:-}" ] && [ "${step:-}" = "$race" ]; then
+  mkdir "$target/kit" && echo competing > "$target/kit/owner" || exit 2
+fi
+exec /bin/mv "$@"
+SH
   chmod +x "$t/bin/mv"
   if PATH="$t/bin:$PATH" ./copy.sh "$dest"; then exit 1; fi
   [ "$(cat "$dest/kit/previous")" = keep ]
+  for step in install rollback; do
+    rival="$t/race $step"
+    cp -R "$dest" "$rival"
+    if race=$step target="$rival" PATH="$t/bin:$PATH" ./copy.sh "$rival" 2>"$t/error"; then exit 1; fi
+    [ "$(cat "$rival/kit/owner")" = competing ]
+    [ ! -e "$rival/kit/kit" ] && [ ! -e "$rival/kit/previous" ] || exit 1
+    backup=$(sed -n 's/^previous kit saved at //p' "$t/error")
+    [ -n "$backup" ] && [ "$(cat "$backup/previous")" = keep ] || exit 1
+  done
   ./copy.sh "$dest"
   ./copy.sh --check "$dest"
 

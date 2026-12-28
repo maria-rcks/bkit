@@ -28,8 +28,11 @@ is_kit() {
     grep -Eq '^[[:space:]]*name:[[:space:]]*"bkit"' "$1/package.blood"
 }
 if [ "$to" -ef "$here/kit" ]; then echo "refusing to replace the source kit" >&2; exit 1; fi
+replace=
 if [ -e "$to" ] || [ -L "$to" ]; then
-  is_kit "$to" || { echo "$to is not a copy of the kit" >&2; exit 1; }
+  # Keep a reference to the directory we validate, even if another writer replaces it.
+  [ ! -L "$to" ] && cd -P "$to" && is_kit . || { echo "$to is not a copy of the kit" >&2; exit 1; }
+  replace=1
 fi
 v=v$(cat "$here/kit/VERSION")
 tag=$(git -C "$here" rev-parse --verify "refs/tags/$v^{commit}")
@@ -38,10 +41,15 @@ git -C "$here" diff --quiet "$tag" -- kit || { echo "the kit has changed since $
 # Stage on the destination filesystem. Keep the old tree until the second rename succeeds.
 w=$(mktemp -d "$repo/.bkit.XXXXXXXX")
 installed=
+# Both sources are named kit. Target the parent so an arriving directory can't
+# become a container for the move. BSD and GNU mv -n can skip with status zero.
+move_kit() {
+  mv -n "$1" "$repo/" && [ ! -e "$1" ] && [ ! -L "$1" ]
+}
 cleanup() {
-  if [ -d "$w/previous" ] && [ -z "$installed" ]; then
-    if [ -e "$to" ] || [ -L "$to" ] || ! mv "$w/previous" "$to"; then
-      echo "previous kit saved at $w/previous" >&2
+  if [ -z "$installed" ] && { [ -e "$w/previous/kit" ] || [ -L "$w/previous/kit" ]; }; then
+    if ! move_kit "$w/previous/kit"; then
+      echo "previous kit saved at $w/previous/kit" >&2
       return
     fi
   fi
@@ -50,7 +58,15 @@ cleanup() {
 trap cleanup EXIT
 git -C "$here" archive "$tag" kit | tar x -C "$w"
 is_kit "$w/kit" && [ "v$(cat "$w/kit/VERSION")" = "$v" ] || { echo "invalid kit in $v" >&2; exit 1; }
-if [ -d "$to" ]; then mv "$to" "$w/previous"; fi
-mv "$w/kit" "$to"
+if [ -n "$replace" ]; then
+  mkdir "$w/previous"
+  mv "$to" "$w/previous/"
+  if [ -L "$w/previous/kit" ] || [ ! "$w/previous/kit" -ef . ]; then
+    echo "$to changed during copy" >&2
+    exit 1
+  fi
+  cd "$repo"
+fi
+move_kit "$w/kit" || { echo "could not install kit at $to" >&2; exit 1; }
 installed=1
 echo "kit $v copied to $to"
