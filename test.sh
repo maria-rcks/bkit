@@ -67,13 +67,15 @@ trap 'rm -rf "$t"' EXIT
   [ "$(git -C "$bare" rev-parse 'HEAD^{commit}')" = "$tip" ]
   rm "$bare/HEAD"
   mv "$t/saved-head" "$bare/HEAD"
-  # Linked refs do not protect the only copy of the local objects.
-  mv "$bare/refs" "$t/refs"
-  ln -s "$t/refs" "$bare/refs"
-  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
-  [ "$(git -C "$bare" rev-parse 'refs/heads/local^{commit}')" = "$tip" ]
-  rm "$bare/refs"
-  mv "$t/refs" "$bare/refs"
+  # Either the branch names or the objects may exist only inside the kit.
+  for storage in refs objects; do
+    mv "$bare/$storage" "$t/$storage"
+    ln -s "$t/$storage" "$bare/$storage"
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    [ "$(git -C "$bare" rev-parse 'refs/heads/local^{commit}')" = "$tip" ]
+    rm "$bare/$storage"
+    mv "$t/$storage" "$bare/$storage"
+  done
   mv "$bare" "$t/bare"
   ln -s "$t/bare" "$bare"
   cp "$t/bare/HEAD" "$sub/HEAD"

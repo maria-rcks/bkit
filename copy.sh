@@ -136,15 +136,16 @@ if [ -n "$replace" ]; then
       # Validate the exact directory, without discovering a parent repository
       # or letting Git follow linked storage outside the tree.
       dir=${marker%/*}
-      [ ! -L "$dir/objects" ] && [ -d "$dir/objects" ] || continue
+      if [ -L "$dir/objects" ] && [ -L "$dir/refs" ]; then continue; fi
+      [ -L "$dir/objects" ] || [ -d "$dir/objects" ] || continue
       [ -L "$dir/refs" ] || [ -d "$dir/refs" ] || continue
       if [ -L "$marker" ]; then
         # Git accepts legacy HEAD links starting with refs/. Never open the target.
         target=$(readlink "$marker") || exit 1
         [[ $target = refs/* ]] || continue
       elif [ -r "$marker" ] && [ ! -L "$dir/commondir" ] && [ ! -e "$dir/commondir" ]; then
-        if [ -L "$dir/refs" ]; then
-          # Let Git validate HEAD against private directories, never the linked refs.
+        if [ -L "$dir/objects" ] || [ -L "$dir/refs" ]; then
+          # Let Git validate HEAD against private directories, never linked storage.
           dir=$w/probe
           mkdir -p "$dir/objects" "$dir/refs"
           head -c 256 "$marker" > "$dir/HEAD"
