@@ -1,3 +1,5 @@
+[![BloodPkg](https://bloodpkg.org/badge/maria-rcks/bkit.svg)](https://bloodpkg.org/pkg/maria-rcks/bkit/)
+
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="logo/wordmark-dark.svg">
   <img src="logo/wordmark-light.svg" alt="bkit" height="56">
