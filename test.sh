@@ -101,6 +101,17 @@ trap 'rm -rf "$t"' EXIT
     [ "$(git --git-dir="$sub" rev-parse 'HEAD^{commit}')" = "$detached" ]
   done
   cp "$t/bare/HEAD" "$sub/HEAD"
+  # Switching back to a branch can leave the previous tip only in the local reflog.
+  git --git-dir="$sub" update-ref refs/heads/local "$tip"
+  git --git-dir="$sub" -c user.name=fixture -c user.email=fixture@example.invalid \
+    update-ref --create-reflog --no-deref HEAD "$detached"
+  git --git-dir="$sub" -c user.name=fixture -c user.email=fixture@example.invalid \
+    symbolic-ref -m switch HEAD refs/heads/local
+  [ "$(git --git-dir="$sub" rev-parse 'HEAD@{1}^{commit}')" = "$detached" ]
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(git --git-dir="$sub" rev-parse 'HEAD@{1}^{commit}')" = "$detached" ]
+  mv "$sub/logs" "$t/saved-logs"
+  ln -s "$t/saved-logs" "$sub/logs"
   echo ordinary > "$dest/kit/HEAD"
   echo ordinary > "$dest/kit/vendor/HEAD"
   mkdir "$dest/kit/vendor/objects"

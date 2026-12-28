@@ -137,8 +137,10 @@ if [ -n "$replace" ]; then
       # or letting Git follow linked storage outside the tree.
       dir=${marker%/*}
       if [ -L "$dir/objects" ] && [ -L "$dir/refs" ] &&
-         { [ -L "$dir/packed-refs" ] || [ ! -f "$dir/packed-refs" ]; }; then
-        # Without local packed refs, only a detached HEAD holds a local tip.
+         { [ -L "$dir/packed-refs" ] || [ ! -f "$dir/packed-refs" ]; } &&
+         { [ -L "$dir/logs" ] || [ -L "$dir/logs/HEAD" ] ||
+           [ ! -f "$dir/logs/HEAD" ] || [ ! -s "$dir/logs/HEAD" ]; }; then
+        # Even without local packed refs or a HEAD reflog, HEAD may be detached.
         [ ! -L "$marker" ] || continue
         tip=$(head -c 65 "$marker")
         [[ $tip =~ ^([[:xdigit:]]{40}|[[:xdigit:]]{64})[[:space:]]*$ ]] || continue
