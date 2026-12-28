@@ -136,7 +136,10 @@ if [ -n "$replace" ]; then
       # Validate the exact directory, without discovering a parent repository
       # or letting Git follow linked storage outside the tree.
       dir=${marker%/*}
-      if [ -L "$dir/objects" ] && [ -L "$dir/refs" ]; then continue; fi
+      if [ -L "$dir/objects" ] && [ -L "$dir/refs" ]; then
+        # Packed branch tips live beside refs, even when both directories are linked.
+        [ ! -L "$dir/packed-refs" ] && [ -f "$dir/packed-refs" ] || continue
+      fi
       [ -L "$dir/objects" ] || [ -d "$dir/objects" ] || continue
       [ -L "$dir/refs" ] || [ -d "$dir/refs" ] || continue
       if [ -L "$marker" ]; then

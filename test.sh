@@ -77,10 +77,19 @@ trap 'rm -rf "$t"' EXIT
     mv "$t/$storage" "$bare/$storage"
   done
   mv "$bare" "$t/bare"
+  git -C "$t/bare" symbolic-ref HEAD refs/heads/local
+  git -C "$t/bare" pack-refs --all
+  [ ! -e "$t/bare/refs/heads/local" ]
   ln -s "$t/bare" "$bare"
   cp "$t/bare/HEAD" "$sub/HEAD"
   ln -s "$t/bare/objects" "$sub/objects"
   ln -s "$t/bare/refs" "$sub/refs"
+  # Both directories are linked, but the only branch tip is still local.
+  mv "$t/bare/packed-refs" "$sub/packed-refs"
+  [ "$(git --git-dir="$sub" rev-parse 'HEAD^{commit}')" = "$tip" ]
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(git --git-dir="$sub" rev-parse 'HEAD^{commit}')" = "$tip" ]
+  mv "$sub/packed-refs" "$t/bare/packed-refs"
   echo ordinary > "$dest/kit/HEAD"
   echo ordinary > "$dest/kit/vendor/HEAD"
   mkdir "$dest/kit/vendor/objects"
