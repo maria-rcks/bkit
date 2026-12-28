@@ -16,6 +16,8 @@ to=$repo/kit
 # A calling hook's repository variables override git -C, even for tag lookups.
 repo_vars=$(git rev-parse --local-env-vars)
 unset $repo_vars
+# Compare and extract the objects named by the release, ignoring local replacement refs.
+export GIT_NO_REPLACE_OBJECTS=1
 # Staging directories must remain accessible to their owner, including during cleanup.
 umask u=rwx
 is_kit() {

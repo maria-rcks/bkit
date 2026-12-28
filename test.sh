@@ -29,6 +29,31 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
 
+  # A local replacement commit must not redefine the release for either command.
+  (
+    unset GIT_REPLACE_REF_BASE GIT_NO_REPLACE_OBJECTS
+    cp -R "$t/release" "$t/replaced"
+    cd "$t/replaced"
+    echo '# untagged' >> kit/build.sh
+    git add kit/build.sh
+    git -c user.name=fixture -c user.email=fixture@example.invalid commit -qm untagged
+    git replace "$(git rev-parse v0.0.0-test)" HEAD
+    git show-ref > "$t/refs"
+    cp .git/index "$t/replaced-index"
+    echo keep > "$dest/kit/previous"
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    [ "$(cat "$dest/kit/previous")" = keep ]
+    cmp .git/index "$t/replaced-index"
+    rm "$dest/kit/previous"
+    ./copy.sh --check "$dest"
+    cp kit/build.sh "$dest/kit/build.sh"
+    if ./copy.sh --check "$dest" >/dev/null; then exit 1; fi
+    git --no-replace-objects restore --source=v0.0.0-test --staged --worktree -- kit
+    ./copy.sh "$dest"
+    cmp "$t/release/kit/build.sh" "$dest/kit/build.sh"
+    git show-ref | cmp "$t/refs" -
+  )
+
   # A clean working tree relative to the tag can still hide staged changes.
   for path in kit/build.sh kit/added; do
     echo '# staged' >> "$path"
