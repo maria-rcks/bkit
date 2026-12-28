@@ -31,14 +31,14 @@ trap 'rm -rf "$t"' EXIT
   [ ! -e "$dest/kit/local" ]
 
   # A checkout can have the same manifest as a vendored kit.
-  for marker in .git/HEAD .git example/.git/HEAD vendor/sub/.git; do
+  for marker in .git/HEAD .git example/.git/HEAD vendor/sub/.git example/.hg/dirstate vendor/sub/.svn/wc.db; do
     if [[ $marker = */* ]]; then mkdir -p "$dest/kit/${marker%/*}"; fi
     echo keep > "$dest/kit/$marker"
     if ./copy.sh --check "$dest" >/dev/null; then exit 1; fi
     if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
     [ "$(cat "$dest/kit/$marker")" = keep ]
     rm "$dest/kit/$marker"
-    if [[ $marker = */HEAD ]]; then rmdir "$dest/kit/${marker%/*}"; fi
+    if [ "${marker##*/}" != .git ]; then rmdir "$dest/kit/${marker%/*}"; fi
   done
   rmdir "$dest/kit/example" "$dest/kit/vendor/sub" "$dest/kit/vendor"
   ./copy.sh --check "$dest"
@@ -57,7 +57,10 @@ trap 'rm -rf "$t"' EXIT
   # A symlink to a checkout outside the kit must not block an ordinary update.
   mkdir "$t/outside"
   echo keep > "$t/outside/.git"
+  mkdir "$t/outside/.hg" "$t/outside/.svn"
   ln -s "$t/outside" "$dest/kit/external"
+  # Only directories with these names are checkout metadata.
+  touch "$dest/kit/.hg" "$dest/kit/.svn"
   ./copy.sh "$dest"
   [ "$(cat "$t/outside/.git")" = keep ]
   ./copy.sh --check "$dest"
