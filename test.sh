@@ -27,6 +27,24 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
 
+  # Local index hints must not hide source edits or be cleared by the check.
+  git update-index --assume-unchanged kit/build.sh
+  git ls-files -v -- kit > "$t/flags"
+  echo keep > "$dest/kit/previous"
+  echo '# local edit' >> kit/build.sh
+  for ignore in false true; do
+    git config core.ignoreStat "$ignore"
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    [ "$(cat "$dest/kit/previous")" = keep ]
+    git ls-files -v -- kit | cmp "$t/flags" -
+  done
+  git config --unset core.ignoreStat
+  git show HEAD:kit/build.sh > kit/build.sh
+  ./copy.sh "$dest"
+  ./copy.sh --check "$dest"
+  git ls-files -v -- kit | cmp "$t/flags" -
+  git update-index --no-assume-unchanged kit/build.sh
+
   # A source checkout that ignores mode changes must still match the release.
   for mode in false true; do
     git config core.filemode "$mode"

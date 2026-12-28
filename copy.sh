@@ -38,7 +38,6 @@ if [ -e "$to" ] || [ -L "$to" ]; then
 fi
 v=v$(cat "$here/kit/VERSION")
 tag=$(git -C "$here" rev-parse --verify "refs/tags/$v^{commit}")
-git -C "$here" -c core.filemode=true diff --quiet "$tag" -- kit || { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
 
 # Stage on the destination filesystem. Keep the old tree until the second rename succeeds.
 w=$(mktemp -d "$repo/.bkit.XXXXXXXX")
@@ -58,6 +57,13 @@ cleanup() {
   rm -rf "$w"
 }
 trap cleanup EXIT
+# Rebuild just the tracked kit entries without the checkout's assume-unchanged
+# flags or cached stat data. Never refresh or change the source index.
+git -C "$here" ls-files --stage -z -- kit |
+  GIT_INDEX_FILE="$w/index" git -C "$here" -c core.splitIndex=false -c core.ignoreStat=false update-index -z --index-info
+GIT_INDEX_FILE="$w/index" git -C "$here" -c core.filemode=true diff --quiet "$tag" -- kit ||
+  { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
+
 # Preserve group and other restrictions from both masks, but keep the owner's
 # executable bit from the tag. Git defaults to 0002 and also accepts "user".
 mask=$(umask)
