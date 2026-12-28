@@ -14,7 +14,7 @@ trap 'rm -rf "$t"' EXIT
   mkdir "$t/release" "$t/tool repo" "$t/bin"
   cp copy.sh "$t/release/"
   mkdir "$t/release/kit"
-  cp kit/package.blood "$t/release/kit/"
+  cp kit/package.blood kit/build.sh kit/build-mac.sh "$t/release/kit/"
   echo 0.0.0-test > "$t/release/kit/VERSION"
   cd "$t/release"
   git init -q
@@ -26,6 +26,19 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh "$dest"
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
+
+  # Equal bytes do not make a non-executable script or a link a released file.
+  chmod -x "$dest/kit/build.sh"
+  if ./copy.sh --check "$dest" >/dev/null; then exit 1; fi
+  chmod +x "$dest/kit/build.sh"
+  for name in build-mac.sh VERSION; do
+    mv "$dest/kit/$name" "$dest/$name"
+    ln -s "../$name" "$dest/kit/$name"
+    if ./copy.sh --check "$dest" >/dev/null 2>&1; then exit 1; fi
+    rm "$dest/kit/$name"
+    mv "$dest/$name" "$dest/kit/$name"
+  done
+  ./copy.sh --check "$dest"
   echo keep > "$dest/kit/previous"
   if ./copy.sh --check "$dest" >/dev/null; then exit 1; fi
 

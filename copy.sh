@@ -8,9 +8,16 @@ here=$(cd "$(dirname "$0")" && pwd); check=; [ "${1:-}" != --check ] || { check=
 repo=$(cd -- "$1" && pwd -P)
 to=$repo/kit
 if [ -n "$check" ]; then
+  # Read the version only from a real directory and a regular file.
+  if [ -L "$to" ] || [ ! -d "$to" ] || [ -L "$to/VERSION" ] || [ ! -f "$to/VERSION" ]; then
+    echo "$to must be a directory with a regular VERSION file" >&2
+    exit 1
+  fi
   v=v$(cat "$to/VERSION"); w=$(mktemp -d); trap 'rm -rf "$w"' EXIT
-  git -C "$here" archive "refs/tags/$v" kit | tar x -C "$w"
-  diff -r "$w/kit" "$to"
+  git -C "$here" -c tar.umask=0022 archive "refs/tags/$v" kit | tar xp -C "$w"
+  # Recursive diff catches extra directories and special files. Git also checks the executable bit.
+  diff -r --no-dereference "$w/kit" "$to"
+  git diff --no-index --no-ext-diff --no-textconv --summary -- "$w/kit" "$to"
   echo "kit $v, unchanged"
   exit
 fi
