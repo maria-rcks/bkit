@@ -40,7 +40,19 @@ trap 'rm -rf "$t"' EXIT
     rm "$dest/kit/$marker"
     if [ "${marker##*/}" != .git ]; then rmdir "$dest/kit/${marker%/*}"; fi
   done
-  rmdir "$dest/kit/example" "$dest/kit/vendor/sub" "$dest/kit/vendor"
+  # A linked Jujutsu workspace can have a repository pointer and no .git.
+  sub="$dest/kit/vendor/sub"
+  mkdir -p "$sub/.jj/working_copy"
+  echo state > "$sub/.jj/working_copy/tree_state"
+  echo ../dummy > "$sub/.jj/repo"
+  echo keep > "$sub/local"
+  if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+  [ "$(cat "$sub/.jj/working_copy/tree_state")" = state ]
+  [ "$(cat "$sub/.jj/repo")" = ../dummy ]
+  [ "$(cat "$sub/local")" = keep ]
+  rm -r "$sub/.jj"
+  ./copy.sh "$dest"
+  [ ! -e "$sub/local" ]
   ./copy.sh --check "$dest"
 
   # An unreadable subtree cannot be cleared for replacement.
@@ -57,10 +69,10 @@ trap 'rm -rf "$t"' EXIT
   # A symlink to a checkout outside the kit must not block an ordinary update.
   mkdir "$t/outside"
   echo keep > "$t/outside/.git"
-  mkdir "$t/outside/.hg" "$t/outside/.svn"
+  mkdir "$t/outside/.hg" "$t/outside/.svn" "$t/outside/.jj"
   ln -s "$t/outside" "$dest/kit/external"
   # Only directories with these names are checkout metadata.
-  touch "$dest/kit/.hg" "$dest/kit/.svn"
+  touch "$dest/kit/.hg" "$dest/kit/.svn" "$dest/kit/.jj"
   ./copy.sh "$dest"
   [ "$(cat "$t/outside/.git")" = keep ]
   ./copy.sh --check "$dest"
