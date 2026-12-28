@@ -38,7 +38,7 @@ if [ -e "$to" ] || [ -L "$to" ]; then
 fi
 v=v$(cat "$here/kit/VERSION")
 tag=$(git -C "$here" rev-parse --verify "refs/tags/$v^{commit}")
-git -C "$here" diff --quiet "$tag" -- kit || { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
+git -C "$here" -c core.filemode=true diff --quiet "$tag" -- kit || { echo "the kit has changed since $v; raise kit/VERSION and tag it first" >&2; exit 1; }
 
 # Stage on the destination filesystem. Keep the old tree until the second rename succeeds.
 w=$(mktemp -d "$repo/.bkit.XXXXXXXX")

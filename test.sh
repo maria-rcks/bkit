@@ -27,6 +27,18 @@ trap 'rm -rf "$t"' EXIT
   ./copy.sh --check "$dest"
   [ ! -e "$dest/kit/local" ]
 
+  # A source checkout that ignores mode changes must still match the release.
+  for mode in false true; do
+    git config core.filemode "$mode"
+    echo keep > "$dest/kit/previous"
+    chmod -x kit/build.sh
+    if ./copy.sh "$dest" 2>/dev/null; then exit 1; fi
+    [ "$(cat "$dest/kit/previous")" = keep ]
+    chmod +x kit/build.sh
+    ./copy.sh "$dest"
+    ./copy.sh --check "$dest"
+  done
+
   # Neither mask should strip owner access or expose a private kit.
   for masks in 0133:0022 0022:0177 0077:0022 user:0077; do
     git config tar.umask "${masks%:*}"
