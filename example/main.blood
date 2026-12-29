@@ -1,4 +1,4 @@
-/// `echo` for plain words, leading `-n` options and literal `-e` operands.
+/// `echo` for plain words, leading `-n` options and simple `-e` escapes.
 namespace becho
 
 pub fn main() -> u8 {
@@ -11,16 +11,16 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
     while first < args.len() && std.bytes.eq(args[first], b"-n") { first += 1 }
     let newline = first == 0
     let handover = first < args.len() && args[first].len() > 0 && args[first].view_of()[0] == '-'
-    if handover && newline && std.bytes.eq(args[0], b"-e") {
+    let escapes = handover && newline && std.bytes.eq(args[0], b"-e")
+    if escapes {
         first = 1
         handover = false
-        // Count separators and the newline. Leave full buffers and escapes to GNU echo.
+        // Count separators and the newline before decoding. Leave full buffers to GNU echo.
         let size: u64 = 0
         for i in first..args.len() {
             let word = args[i].view_of()
             size += word.len + 1
-            if (i == first && word.len > 0 && word[0] == '-') || size > 4096 ||
-                std.bytes.find_byte(word, 0, word.len, '\\') < word.len {
+            if (i == first && word.len > 0 && word[0] == '-') || size > 4096 {
                 handover = true
                 break
             }
@@ -33,7 +33,23 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
     let out = std.bytes.Bytes.new()
     for i in first..args.len() {
         if i > first { out.push_byte(' ') }
-        out.push_bytes(args[i])
+        if !escapes { out.push_bytes(args[i]); continue }
+        // Nothing has been written yet. An unsupported escape hands over the original words.
+        let word = args[i].view_of()
+        let at: u64 = 0
+        while at < word.len {
+            let slash = std.bytes.find_byte(word, at, word.len, '\\')
+            out.push_bytes(word[at..slash])
+            if slash == word.len { break }
+            let code = if slash + 1 < word.len { word[slash + 1] } else { 0u8 }
+            let byte: u8 = match code {
+                'a' => 7, 'b' => 8, 'e' => 27, 'f' => 12,
+                'n' => '\n', 'r' => '\r', 't' => '\t', 'v' => 11, '\\' => '\\',
+                _ => return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
+            }
+            out.push_byte(byte)
+            at = slash + 2
+        }
     }
     // GNU echo can report a different write error when its buffer fills.
     if !newline && out.len() >= 4096 {

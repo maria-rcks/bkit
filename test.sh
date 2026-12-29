@@ -454,8 +454,16 @@ e=$t/echo; o=/usr/bin/echo; odd=$'a\xff\n '
 ran() { strace -f -qq -e trace=execve -e signal=none -o "$t/log" "$@" > "$t/out" 2>&1; grep -c '"/usr/bin/echo"' "$t/log"; }
 is "answers a plain call itself" "$(ran "$e" a "b  c"; cat "$t/out")" "0
 a b  c"
-is "becomes the original for the rest" "$(ran "$e" -e 'a\tb'; cat "$t/out")" "1
+is "handles tabs without handover" "$(ran "$e" -e 'a\tb'; cat "$t/out")" "0
 $(printf 'a\tb')"
+is "named escapes and doubled backslashes stay native" "$(ran "$e" -e '\a\b\e\f\n\r\t\v\\' "" "$odd" '\\n' -n)" 0
+"$o" -e '\a\b\e\f\n\r\t\v\\' "" "$odd" '\\n' -n > "$t/expected"
+is "decoded bytes and separators match" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+for operand in '\q' '\0101' '\x41' 'trailing\'; do
+  is "unsupported escape hands over before writing" "$(ran "$e" -e 'a\tb' "$operand" end)" 1
+  "$o" -e 'a\tb' "$operand" end > "$t/expected"
+  is "fallback preserves the entire call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+done
 is "literal -e stays native" "$(ran "$e" -e hello; cat "$t/out")" "0
 hello"
 is "literal -e stops parsing at the first operand" "$(ran "$e" -e "" "$odd" -n)" 0
@@ -516,7 +524,7 @@ b"
 sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
 QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
 [ -x "$t/bkit-echo" ] || exit 1
-is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e 'x\t' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e 'x\c' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 # The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
 cp "$t/bkit-echo" "$t/copy" || exit 1

@@ -1,8 +1,29 @@
 # Echo benchmarks
 
+## Named escapes with `-e`
+
+The echo example decodes `\a`, `\b`, `\e`, `\f`, `\n`, `\r`, `\t`, `\v` and `\\` in short calls with a single leading `-e`. It buffers the result until all operands are covered. Traces showed one native write for the tab case and no writes before handover for numeric or unknown escapes, a trailing backslash and `\c`.
+
+Median wall time in microseconds for two interleaved runs on December 29, 2026, using the same host, build settings and 504-round method as the literal study below.
+
+| Arguments | Baseline `a6f438c` | Named escapes | GNU echo 9.7 |
+|---|---:|---:|---:|
+| `-e 'a\tb'` | 930 / 945 | 291 / 291 | 694 / 704 |
+| `hello world` | 291 / 285 | 284 / 289 | 692 / 694 |
+| `-n hello` | 286 / 285 | 284 / 288 | 691 / 692 |
+| `-e hello` | 290 / 287 | 283 / 294 | 690 / 697 |
+| Disabled `-e 'a\tb'` | 936 / 942 | 943 / 943 | 699 / 696 |
+| `-e 'a\qb'` | 927 / 933 | 932 / 944 | 701 / 702 |
+| `-e` and 128 copies of `'word\n'` | 1,099 / 1,097 | 446 / 441 | 730 / 737 |
+| `-e` and one 8,192-byte word | 991 / 985 | 1,010 / 1,001 | 727 / 731 |
+
+For the tab case, median child CPU time fell from 821 / 832 µs to 214 / 214 µs. GNU used 603 / 606 µs. Median RSS at the blocked write was 228 KiB, compared with 1,464 KiB after the baseline executed GNU echo and 1,444 KiB for GNU directly. These are snapshots, not peaks. The binary grew from 202,768 to 204,240 bytes.
+
+Oversized calls slowed by 1.7–1.9%. Disabled and unknown-escape calls slowed by up to 1.2%. Plain, `-n` and literal `-e` results moved in both directions. BusyBox was unavailable. These results apply only to the example.
+
 ## Literal operands with `-e`
 
-The echo example now writes short literal `-e` calls directly. A trace of `-e hello` showed one write and no second exec. The example still hands over before writing for backslashes, another leading option, explicit originals, disabled or POSIX mode, closed streams and payloads of 4,096 bytes or more. This change affects only the example.
+Revision `a6f438c` introduced direct writes for short literal `-e` calls. A trace of `-e hello` showed one write and no second exec. That revision handed over before writing for backslashes, another leading option, explicit originals, disabled or POSIX mode, closed streams and payloads of 4,096 bytes or more.
 
 Median wall time in microseconds for two interleaved runs on December 28, 2026. Each run used 20 warmups and 504 rounds per case, reversing the rotation direction for the second run. The machine and full LTO build settings match the newline suppression study below. The harness used Python `os.posix_spawn` and `os.wait4`, with `echo` as the process name.
 
