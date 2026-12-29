@@ -1,5 +1,38 @@
 # Echo benchmarks
 
+## Literal double-dash words
+
+GNU echo 9.7 prints `--` and treats the remaining words as operands. Only a sole `--help` or `--version` requests special output. The example now handles other double-dash words within its existing input budget, applying any preceding valid flags. Standalone help and version, disabled calls, explicit originals for leading-dash calls, POSIX mode, closed streams and large split output still hand over before writing.
+
+At `aecb734`, 120 alternating launches of `-- -n` took 1,018.3 µs at the median versus 771.4 µs for GNU. Tracing showed the baseline executing GNU and the new build writing six bytes directly. With a second exec blocked, all 255 non-NUL byte values immediately after `--` matched GNU under `-e`.
+
+Two trials on December 29, 2026 rotated nine cases and four binaries on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 504 measured rounds with fresh processes named `echo` writing to `/dev/null`. Cells give median wall time / child CPU time in µs. The duplicate was a byte-identical baseline copy.
+
+| Trial | Arguments | Baseline `aecb734` | Duplicate | Native literals | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | `-- -n` | 915.1 / 810 | 911.2 / 809 | 287.3 / 212 | 686.2 / 595.5 |
+| 2 | `-- -n` | 956.6 / 843 | 970.3 / 841.5 | 293.9 / 213 | 718.9 / 620 |
+| 1 | `-e -- 'a\x00b'` | 913.3 / 809 | 913.5 / 807 | 283.8 / 210 | 683.8 / 594 |
+| 2 | `-e -- 'a\x00b'` | 963.8 / 853.5 | 975.2 / 854.5 | 295.2 / 216 | 715.6 / 622 |
+| 1 | `hello world` | 282.8 / 209 | 277.2 / 205 | 275.8 / 205.5 | 681.8 / 595 |
+| 2 | `hello world` | 283.2 / 210 | 291.4 / 211 | 286.1 / 211 | 720.2 / 627.5 |
+| 1 | `-ne 'x\c'` | 280.9 / 207 | 271.3 / 204 | 277.2 / 206 | 681.5 / 597 |
+| 2 | `-ne 'x\c'` | 283.1 / 210 | 290.7 / 213 | 290.7 / 216 | 720.5 / 626 |
+| 1 | `-enZ 'x\c'` | 280.2 / 206 | 271.4 / 202 | 273.8 / 204 | 681.2 / 594 |
+| 2 | `-enZ 'x\c'` | 287.5 / 213.5 | 303.5 / 224.5 | 291.6 / 217 | 716.2 / 616.5 |
+| 1 | Disabled `-- -n` | 924.4 / 816 | 916.3 / 809 | 925.9 / 820 | 687.8 / 598.5 |
+| 2 | Disabled `-- -n` | 963.8 / 844.5 | 967.6 / 840 | 961.0 / 843.5 | 718.9 / 619 |
+| 1 | `--version` | 942.9 / 830.5 | 932.5 / 827.5 | 930.7 / 824 | 702.6 / 610 |
+| 2 | `--version` | 987.8 / 863 | 977.6 / 859 | 981.3 / 858 | 743.6 / 640 |
+| 1 | Split 4,096 bytes | 953.5 / 845 | 946.6 / 837 | 950.8 / 843 | 695.3 / 603 |
+| 2 | Split 4,096 bytes | 1008.7 / 876.5 | 1005.7 / 878 | 998.9 / 882 | 736.7 / 631 |
+| 1 | Override to GNU, `-- -n` | 920.9 / 812 | 913.2 / 809 | 925.4 / 816.5 | 685.9 / 597 |
+| 2 | Override to GNU, `-- -n` | 973.1 / 847 | 972.8 / 849 | 977.1 / 854 | 718.2 / 620 |
+
+Against the primary baseline, override calls slowed by 0.5% and 0.4%. Disabled calls slowed by 0.2% in trial 1. Plain, combined and malformed calls slowed by 1.0%, 2.7% and 1.4% in trial 2. These last four improved in the other trial. Identical baselines differed by up to 5.6%. All handover controls remained slower than direct GNU.
+
+For `-- -n`, median RSS across 15 snapshots blocked on a full pipe was 232 KiB, versus 1,440 and 1,444 KiB after handover for the baseline copies and 1,444 KiB for GNU. These snapshots do not measure peak memory. The example grew from 205,072 to 205,200 bytes. GNU was 43,432 bytes. BusyBox was unavailable. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Why large split calls still use GNU echo
 
 With 2,048 bytes, a space and 2,047 bytes, GNU echo 9.7 wrote 4,096 bytes then a newline. The native path in `f43ef47` wrote 4,097 bytes together. On a nonblocking pipe with 4,095 bytes free, GNU's first write failed atomically. The native path emitted one byte before failing. Both exited 1. With a file size limit of 4,095 bytes both wrote the same prefix, but only the native path appended the OS reason to the diagnostic.
@@ -113,7 +146,7 @@ For disabled `-enZ 'x\c'`, 15 blocked-write RSS snapshots measured GNU after han
 
 ## Invalid short option groups
 
-The example now treats a lone `-` or a malformed single-dash group as the first operand. Earlier valid groups still apply. For example, `-e -nEZ` keeps escape decoding and the newline. The invalid group counts toward the 4,096-byte operand budget even at the start of the call. Double-dash words encountered during option scanning, explicit originals for leading-dash calls, disabled and POSIX modes still hand over before writing.
+The example now treats a lone `-` or a malformed single-dash group as the first operand. Earlier valid groups still apply. For example, `-e -nEZ` keeps escape decoding and the newline. The invalid group counts toward the 4,096-byte operand budget even at the start of the call. At `8a65e41`, double-dash words encountered during option scanning, explicit originals for leading-dash calls, disabled and POSIX modes still handed over before writing.
 
 At `71292e4`, 120 alternating launches of `-enZ 'x\c'` with the same invocation name (`echo`) took 1,003.7 µs at the median versus 731.6 µs for GNU echo 9.7. Tracing showed the baseline executing GNU echo. The new build wrote the nine bytes directly. All 128 combinations of three letters from `neEZ`, with and without a preceding `-e`, matched GNU with a second exec blocked.
 

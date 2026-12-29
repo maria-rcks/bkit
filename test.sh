@@ -491,12 +491,21 @@ for first in -e -n; do
     "$o" "$first" "$second" "$extra" 'a\tb' '\x00' end > "$t/expected"
     is "earlier flags still apply" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
   done
-  for extra in -- --help --version; do
-    is "$first $second $extra hands over before writing" "$(ran "$e" "$first" "$second" "$extra" 'a\tb' '\x00' end)" 1
+  for extra in -- --help --version '--\x00' $'--\xff'; do
+    is "$first $second with another word stays native" "$(ran "$e" "$first" "$second" "$extra" 'a\tb' '\x00' end)" 0
     "$o" "$first" "$second" "$extra" 'a\tb' '\x00' end > "$t/expected"
-    is "fallback preserves the entire call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+    is "earlier flags apply to double-dash operands" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
   done
 done
+for operand in -- --- --help --version --versio; do
+  is "$operand stops option parsing" "$(ran "$e" "$operand" -n)" 0
+  "$o" "$operand" -n > "$t/expected"
+  is "double dash and later flags print literally" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+  is "configured $operand hands over" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" "$operand" -n)" 1
+done
+is "bare double dash stays native" "$(ran "$e" --)" 0
+"$o" -- > "$t/expected"
+is "bare double dash includes the newline" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
 for operand in -Zen -eZn -enZ - -n-e; do
   is "$operand stays native" "$(ran "$e" "$operand" 'x\c' -n)" 0
   "$o" "$operand" 'x\c' -n > "$t/expected"
@@ -595,6 +604,7 @@ for length in 4095 4096; do
   is "-e -n dispatch at $length bytes" "$(ran "$e" -e -n "$word")" "$((length == 4096))"
   is "-neE dispatch at $length bytes" "$(ran "$e" -neE "$word")" "$((length == 4096))"
   is "invalid group counts toward $length bytes" "$(ran "$e" "-enZ${word:4}")" "$((length == 4096))"
+  is "double dash counts toward $length bytes" "$(ran "$e" -- "${word:3}")" "$((length == 4096))"
   for option in -n -e -ne -en -E -neE -Ene; do
     "$o" "$option" "$word" > /dev/full 2>"$t/expected"
     expected=$?
@@ -634,7 +644,7 @@ b"
 sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
 QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
 [ -x "$t/bkit-echo" ] || exit 1
-is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e -n -- 'x\101' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo --help 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 # The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
 cp "$t/bkit-echo" "$t/copy" || exit 1
