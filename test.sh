@@ -481,7 +481,12 @@ for first in -e -n; do
     "$o" "$first" "$second" 'a\tb' "$operand" end > "$t/expected"
     is "separate options preserve exact bytes" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
   done
-  for extra in -n -e -E -z; do
+  for extra in -n -e -E -nEe -eeEn; do
+    is "$first $second $extra stays native" "$(ran "$e" "$first" "$second" "$extra" 'a\tb' '\x00' end)" 0
+    "$o" "$first" "$second" "$extra" 'a\tb' '\x00' end > "$t/expected"
+    is "last escape flag wins" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+  done
+  for extra in -z -enZ -n-e - --; do
     is "$first $second $extra hands over before writing" "$(ran "$e" "$first" "$second" "$extra" 'a\tb' '\x00' end)" 1
     "$o" "$first" "$second" "$extra" 'a\tb' '\x00' end > "$t/expected"
     is "fallback preserves the entire call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
@@ -498,16 +503,25 @@ for operand in 'x\cy' 'a\q\c' '\c\x41' '\\c' '\\\c'; do
 done
 is "an immediate stop skips later numeric escapes" "$(ran "$e" -e '\c' '\101')" 0
 is "an immediate stop writes nothing" "$(wc -c < "$t/out")" 0
-is "repeated -e goes to the original" "$(ran "$e" -e -e hi)" 1
+is "repeated -e stays native" "$(ran "$e" -e -e hi)" 0
+for option in --help --version; do
+  is "$option alone goes to the original" "$(ran "$e" "$option")" 1
+  # GNU help includes the full invocation name.
+  bash -c 'exec -a "$1" "$2" "$3"' _ "$e" "$o" "$option" > "$t/expected"
+  is "$option matches the original" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+  is "option parsing stops at an empty operand" "$(ran "$e" -nEe "" "$option" -E '\t')" 0
+  "$o" -nEe "" "$option" -E '\t' > "$t/expected"
+  is "later options are literal" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+done
 for option in -ne -en; do
   for operand in 'x\c' '\x00' '' 'a\tb'; do
     is "$option stays native" "$(ran "$e" "$option" first "" "$operand" end -n)" 0
     "$o" "$option" first "" "$operand" end -n > "$t/expected"
     is "$option preserves words until a stop" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
   done
-  is "$option with another option hands over" "$(ran "$e" "$option" -E 'x\c')" 1
+  is "$option with -E stays native" "$(ran "$e" "$option" -E 'x\c')" 0
   "$o" "$option" -E 'x\c' > "$t/expected"
-  is "$option hands over before writing" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+  is "$option with -E preserves backslashes" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
   is "disabled $option hands over" "$(BLOOD_TOOLS_OFF=1 ran "$e" "$option" x)" 1
   is "configured $option hands over" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" "$option" x)" 1
 done
@@ -524,7 +538,7 @@ is "handles repeated -n without handing over" "$(ran "$e" -n -n "$odd" "" x -e)"
 is "preserves every byte without a newline" "$(od -c < "$t/out")" "$("$o" -n -n "$odd" "" x -e | od -c)"
 is "bare -n writes nothing" "$(ran "$e" -n; wc -c < "$t/out")" "0
 0"
-is "repeated -n followed by -e goes to the original" "$(ran "$e" -n -n -e 'a\tb'; cat "$t/out")" "1
+is "repeated -n followed by -e stays native" "$(ran "$e" -n -n -e 'a\tb'; cat "$t/out")" "0
 $(printf 'a\tb')"
 is "disabled -n goes to the original" "$(BLOOD_TOOLS_OFF=1 ran "$e" -n x)" 1
 is "POSIX -n goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -n x)" 1
@@ -533,7 +547,8 @@ for length in 4095 4096; do
   printf -v word '%*s' "$length" ''
   is "-ne dispatch at $length bytes" "$(ran "$e" -ne "$word")" "$((length == 4096))"
   is "-e -n dispatch at $length bytes" "$(ran "$e" -e -n "$word")" "$((length == 4096))"
-  for option in -n -e -ne -en; do
+  is "-neE dispatch at $length bytes" "$(ran "$e" -neE "$word")" "$((length == 4096))"
+  for option in -n -e -ne -en -E -neE -Ene; do
     "$o" "$option" "$word" > /dev/full 2>"$t/expected"
     expected=$?
     "$e" "$option" "$word" > /dev/full 2>"$t/actual"
@@ -566,7 +581,7 @@ b"
 sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
 QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
 [ -x "$t/bkit-echo" ] || exit 1
-is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e -n -E 'x\101' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e -n -Ez 'x\101' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 # The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
 cp "$t/bkit-echo" "$t/copy" || exit 1

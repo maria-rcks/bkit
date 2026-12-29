@@ -1,8 +1,41 @@
 # Echo benchmarks
 
+## Repeated and grouped options
+
+The example scans leading groups of `n`, `e` and `E`. Any `n` suppresses the newline and the last `e` or `E` controls decoding. The first ordinary operand ends the scan. Malformed groups, long options and option calls exceeding the 4,096-byte operand budget still hand over before writing. All 120 valid groups of one through four letters matched GNU echo 9.7 with a second exec blocked.
+
+At `2e15ded`, 120 alternating launches of `-e -n -E 'x\c'` took 897.7 µs at the median versus 675.7 µs for GNU. Tracing showed a second exec into GNU. The new build wrote the three literal bytes directly.
+
+Two trials on December 29, 2026 rotated nine cases and four binaries on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 504 measured rounds with fresh processes writing to `/dev/null`. Cells show median wall time / child CPU time in µs. The duplicate was a byte-identical baseline copy.
+
+| Trial | Arguments | Baseline `2e15ded` | Duplicate | Group scan | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | `-e -n -E 'x\c'` | 933.3 / 824 | 928.5 / 820 | 289.5 / 213 | 697.7 / 601 |
+| 2 | `-e -n -E 'x\c'` | 944.9 / 835 | 958.0 / 841 | 295.9 / 216 | 721.5 / 620 |
+| 1 | `-EneE -ee 'a\tb'` | 928.1 / 819 | 924.5 / 817.5 | 290.6 / 213 | 699.2 / 606 |
+| 2 | `-EneE -ee 'a\tb'` | 946.0 / 837 | 973.1 / 850 | 296.5 / 215 | 711.3 / 617 |
+| 1 | `hello world` | 292.8 / 216 | 279.5 / 208 | 284.1 / 209 | 696.6 / 604 |
+| 2 | `hello world` | 286.8 / 210 | 291.7 / 215.5 | 284.4 / 209 | 708.2 / 616 |
+| 1 | `-ne 'x\c'` | 289.5 / 211 | 281.2 / 208 | 283.8 / 208 | 696.3 / 604 |
+| 2 | `-ne 'x\c'` | 282.6 / 211 | 292.7 / 216 | 286.9 / 211 | 713.6 / 619 |
+| 1 | `-en a '' '\x00' end` | 289.2 / 211.5 | 283.7 / 208.5 | 284.2 / 208.5 | 698.3 / 605 |
+| 2 | `-en a '' '\x00' end` | 288.6 / 214 | 299.2 / 221 | 294.1 / 216 | 715.7 / 616.5 |
+| 1 | Disabled `-e -n -E 'x\c'` | 945.4 / 828.5 | 939.7 / 826 | 933.2 / 824 | 709.2 / 607.5 |
+| 2 | Disabled `-e -n -E 'x\c'` | 954.9 / 840 | 961.1 / 842 | 952.1 / 838 | 709.6 / 615 |
+| 1 | `-e -n 'x\c'` | 289.7 / 215 | 283.0 / 208 | 282.3 / 209 | 694.7 / 604 |
+| 2 | `-e -n 'x\c'` | 282.9 / 210.5 | 295.2 / 216 | 286.1 / 211 | 710.0 / 616 |
+| 1 | `-n -e 'x\c'` | 288.9 / 213 | 279.4 / 208 | 280.1 / 207 | 705.3 / 608 |
+| 2 | `-n -e 'x\c'` | 287.8 / 214 | 301.6 / 223 | 287.2 / 213 | 708.8 / 613 |
+| 1 | `-enZ 'x\c'` | 944.1 / 832 | 940.6 / 825 | 947.2 / 833 | 700.1 / 603 |
+| 2 | `-enZ 'x\c'` | 952.2 / 838 | 954.6 / 837 | 957.7 / 843.5 | 712.7 / 617 |
+
+Malformed groups slowed by 0.3% and 0.6% against the primary baseline. In trial 2, `-ne`, `-en` and `-e -n` slowed by 1.5%, 1.9% and 1.1% respectively. All three improved in trial 1. Identical baselines differed by up to 4.8%. Disabled and malformed calls still cost more than direct GNU.
+
+For `-e -n -E 'x\c'`, median RSS across 15 snapshots blocked on a full pipe was 232 KiB, versus 1,448 and 1,468 KiB after handover for the baseline copies and 1,448 KiB for direct GNU. These snapshots do not measure peaks. The example shrank from 205,968 to 205,328 bytes. GNU was 43,432 bytes. BusyBox was unavailable. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Separate `-e -n` and `-n -e`
 
-The example now handles one standalone `-e` and one standalone `-n` in either order within the short input budget. An additional leading option still hands over before writing. At `c9e604d`, 120 alternating launches per order with `'x\c'` took 960.0 and 949.5 µs at the median versus 715.5 and 710.0 µs for GNU echo 9.7. Tracing showed a second exec in both orders. Both new paths wrote one byte directly and passed with a second exec blocked.
+At `2e15ded`, the example handled one standalone `-e` and one standalone `-n` in either order within the short input budget. An additional leading option still handed over before writing. At `c9e604d`, 120 alternating launches per order with `'x\c'` took 960.0 and 949.5 µs at the median versus 715.5 and 710.0 µs for GNU echo 9.7. Tracing showed a second exec in both orders. Both new paths wrote one byte directly and passed with a second exec blocked.
 
 Two trials on December 29, 2026 rotated eight cases and four binaries on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 512 measured rounds with fresh processes writing to `/dev/null`. Each cell gives median wall time / child CPU time in µs. The duplicate was a byte-identical copy of the baseline.
 
