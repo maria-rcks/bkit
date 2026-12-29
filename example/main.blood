@@ -49,7 +49,8 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, 
             if size > 4096 { handover = true; break }
         }
     }
-    let single = handover && !leading_dash && args.len() == 1
+    let single = handover && ((!leading_dash && args.len() == 1) ||
+        (first == 1 && args.len() == 2 && std.bytes.eq(args[0].view_of(), b"-n") && args[1].view_of()[0] != '-'))
     if (handover && !single) || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
         ((leading_dash || single) && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
@@ -63,7 +64,7 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, 
         if !std.os.linux() || rc != 0 || st.words[7] != 4096 || std.sys.Stdio.is_tty(1) {
             return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
         }
-        bulk = args[0].len() / 4096 * 4096
+        bulk = args[first].len() / 4096 * 4096
     }
     let out = std.bytes.Bytes.new()
     let stopped = false
@@ -114,12 +115,12 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, 
     }
     if newline && !stopped { out.push_byte('\n') }
     if out.len() == 0 { return 0 }
-    // A failed word write discards its tail. GNU still writes the newline.
+    // A failed word write discards its tail. Only a requested newline survives.
     let failed = bulk > 0 && (try { std.sys.Stdio.write_out(out.view_of()[0..bulk])?; false }
         catch { std.sys.IoError { .. } => true })
-    let tail = if failed { out.len() - 1 } else { bulk }
+    let tail = if !failed { bulk } else if newline { out.len() - 1 } else { out.len() }
     let reason = try {
-        std.sys.Stdio.write_out(out.view_of()[tail..])?
+        if tail < out.len() { std.sys.Stdio.write_out(out.view_of()[tail..])? }
         if !failed { return 0 }
         ""
     } catch { std.sys.IoError { kind, .. } => ": $kind" }

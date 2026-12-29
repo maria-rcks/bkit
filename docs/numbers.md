@@ -1,8 +1,33 @@
 # Echo benchmarks
 
+## One long plain word after -n
+
+At `c18495d`, a single 4,096-byte word after `-n` triggered a second exec. The example now uses the plain-word block writer for exactly `-n` and one operand that starts with a non-dash byte, under the same stdout and environment checks. GNU echo 9.7 writes the complete blocks together. With no pending newline, a failed block write discards the remainder and reports a generic write error. A successful block write at an exact multiple of 4,096 needs no further write. Failure while flushing a nonempty remainder includes the OS reason.
+
+With fallback blocked, 210 comparisons each for plain and `-n` calls matched GNU on retained bytes, stdout writes, status and diagnostics. The 14 lengths ranged from 1 to 65,535 bytes. Cases included nonblocking pipes with 4,095, 4,096 and 4,097 bytes free, broken pipes, file size limits, full devices and errors injected on write 1 or 2. Another 175 controls covered split and option calls, overrides, disabled and POSIX modes, closed descriptors and terminals.
+
+Two trials rotated 12 cases and four binaries on one Linux x86-64 core in opposite orders. Each used 20 warmup rounds and 384 measured rounds of fresh processes named `echo`, with `LC_ALL=C` and output to `/dev/null`. Cells give median wall / child CPU time in µs. The duplicate was a byte-identical baseline copy.
+
+| Trial | Bytes after `-n` | c18495d | Duplicate | Native | GNU |
+|---|---:|---:|---:|---:|---:|
+| 1 | 4095 | 331.6 / 246 | 321.6 / 241 | 326.7 / 244 | 736.8 / 637 |
+| 2 | 4095 | 317.3 / 242 | 336.5 / 251 | 322.3 / 243 | 730.5 / 626.5 |
+| 1 | 4096 | 1037.1 / 901.5 | 1031.0 / 899.5 | 336.8 / 251 | 734.2 / 636 |
+| 2 | 4096 | 999.7 / 877 | 1017.3 / 884 | 337.2 / 252 | 735.5 / 629 |
+| 1 | 4097 | 1021.6 / 884 | 1017.4 / 885 | 335.2 / 253 | 738.9 / 630 |
+| 2 | 4097 | 1008.6 / 882.5 | 1019.0 / 890.5 | 337.5 / 254 | 755.8 / 640 |
+| 1 | 8192 | 1034.1 / 896 | 1041.5 / 904 | 349.9 / 265 | 750.6 / 639.5 |
+| 2 | 8192 | 1040.6 / 912 | 1034.6 / 904.5 | 358.3 / 269 | 748.4 / 637 |
+| 1 | 16385 | 1164.7 / 987 | 1118.7 / 984 | 429.7 / 333 | 747.8 / 644.5 |
+| 2 | 16385 | 1122.1 / 979 | 1118.4 / 981 | 429.7 / 335.5 | 755.5 / 646.5 |
+
+Plain 4,096 and 8,192 stayed native at 343–351 and 362–366 µs. Short `-n` and split calls moved in both directions. Disabled calls slowed by 0.6–3.2%, overrides by 0.4–1.1% and `-ne` by 0.5–0.6%. Identical baseline copies differed by up to 6.1%. Handover still took 1,021–1,065 µs against 730–745 µs for direct GNU.
+
+Median RSS across 15 snapshots blocked on a full pipe fell from 1,452 to 248 KiB at 4,096 bytes and from 1,448 to 260 KiB at 8,192. GNU used 1,424 and 1,456 KiB. Short `-n` stayed at 232 KiB. These snapshots exclude earlier peaks. The binary grew from 206,352 to 206,864 bytes. GNU was 43,432 bytes. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Native writes for one long plain word
 
-On Linux x86-64 with a non-terminal stdout reporting a 4,096-byte block size, the example now writes all complete blocks of one plain word together. It writes the remaining bytes and newline together next. If the first write fails, only the newline is still pending. A successful newline then leaves a generic write error. A failed final write supplies the diagnostic reason. The example never hands over after starting output. Long split calls, leading options, explicit originals and uncertain buffering conditions still use the original.
+On Linux x86-64 with a non-terminal stdout reporting a 4,096-byte block size, the example writes all complete blocks of one plain word together. It writes the remaining bytes and newline together next. If the first write fails, only the newline is still pending. A successful newline then leaves a generic write error. A failed final write supplies the diagnostic reason. The example never hands over after starting output. At `c18495d`, long split calls, leading options, explicit originals and uncertain buffering conditions still used the original.
 
 The 168 comparisons described below matched GNU echo 9.7 on stdout writes, retained bytes, status and stderr with fallback blocked. Another 112 comparisons covered split arguments, `-n`, disabled and POSIX modes, overrides and closed descriptors. The incorrect one-write implementation at `d1dd91b` is excluded from the timing comparison.
 
