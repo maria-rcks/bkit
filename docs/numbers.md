@@ -1,5 +1,40 @@
 # Echo benchmarks
 
+## Partial writes with one plain word
+
+At `d1dd91b`, one 4,096-byte or 8,192-byte word passed the ordinary file and full-device checks but failed on a nonblocking pipe with 4,095 bytes free. GNU echo 9.7 attempted the word and newline separately. The word failed and the pipe retained a newline. The example combined both writes and left the first input byte instead. Both exited 1, with different diagnostics.
+
+Injecting an I/O error on write 1 left a newline under GNU and no output under the example. Failing write 2 left the word without its newline under GNU, with status 1. The example issued only one write and exited 0. The 4,096-byte budget now covers single words too. A 4,095-byte word plus newline stays native. Larger calls hand over before writing. Split protections are unchanged.
+
+Across 12 word lengths from 1 to 12,288 bytes, the baseline differed in 27 of 168 comparisons. The change matched all 168, including retained bytes, status and stderr for ordinary and size-limited files, full devices, regular, nonblocking and broken pipes, and injected faults. Traces blocked fallback for native calls.
+
+Two interleaved trials rotated nine cases and four executables on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 396 measured rounds with fresh processes named `echo`, `LC_ALL=C` and output to `/dev/null`. Cells give median wall time / child CPU time in µs. The duplicate was a byte-identical baseline copy. Lengths exclude the newline.
+
+| Trial | Case | Baseline `d1dd91b` | Duplicate | Size check | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | One word, 4095 | 328.5 / 249.5 | 319.0 / 243 | 322.5 / 246 | 684.6 / 600 |
+| 2 | One word, 4095 | 339.9 / 257.5 | 345.8 / 263 | 344.4 / 263.5 | 755.0 / 649 |
+| 1 | One word, 4096 | 322.7 / 245 | 326.1 / 247 | 934.3 / 829.5 | 690.4 / 603 |
+| 2 | One word, 4096 | 352.7 / 265 | 352.3 / 265 | 1029.7 / 896.5 | 743.9 / 641.5 |
+| 1 | One word, 4097 | 323.8 / 246 | 326.2 / 247 | 941.3 / 831.5 | 687.7 / 604 |
+| 2 | One word, 4097 | 344.3 / 261 | 347.0 / 263.5 | 1012.1 / 887.5 | 759.5 / 644 |
+| 1 | One word, 8192 | 342.9 / 262 | 341.8 / 263 | 959.9 / 849 | 695.8 / 605 |
+| 2 | One word, 8192 | 370.3 / 283.5 | 374.3 / 285 | 1040.3 / 911 | 760.2 / 647.5 |
+| 1 | Split 4096 | 945.9 / 843 | 940.7 / 834.5 | 940.3 / 835 | 687.0 / 599 |
+| 2 | Split 4096 | 1029.1 / 898 | 1049.0 / 909 | 1062.8 / 912 | 763.2 / 651 |
+| 1 | `hello` | 282.9 / 207.5 | 271.2 / 201 | 276.5 / 204 | 676.2 / 591 |
+| 2 | `hello` | 287.2 / 212 | 299.6 / 219 | 291.3 / 214.5 | 745.3 / 639 |
+| 1 | `hello world` | 278.9 / 204.5 | 271.6 / 201 | 273.3 / 201 | 673.1 / 588.5 |
+| 2 | `hello world` | 297.0 / 219 | 306.8 / 226 | 299.9 / 224 | 746.2 / 635 |
+| 1 | Disabled `hello world` | 922.0 / 811 | 909.5 / 807 | 900.4 / 803 | 683.1 / 595 |
+| 2 | Disabled `hello world` | 997.8 / 869 | 1013.1 / 878 | 1000.9 / 870.5 | 745.9 / 641 |
+| 1 | `-ne 'x\c'` | 286.3 / 211 | 271.2 / 202 | 276.4 / 204 | 677.3 / 591 |
+| 2 | `-ne 'x\c'` | 293.7 / 214.5 | 306.8 / 223 | 295.2 / 217.5 | 739.1 / 638 |
+
+Single 4,096, 4,097 and 8,192-byte words took 2.80–2.94× the previous wall time. All controls improved against the primary baseline in trial 1. In trial 2 the 4,095-byte word, split call, short word, two words, disabled and combined options slowed by 1.3%, 3.3%, 1.4%, 1.0%, 0.3% and 0.5% respectively. Identical baselines differed by up to 5.3%.
+
+Median RSS in KiB across 15 blocked-write snapshots for 4,096 / 8,192 bytes rose from 244 / 252 to 1,440 / 1,476 after handover. GNU used 1,464 / 1,456 directly. The short word stayed at 232 KiB. Snapshots exclude earlier peaks. The example shrank from 205,200 to 205,136 bytes. GNU was 43,432 bytes. BusyBox was unavailable. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Literal double-dash words
 
 GNU echo 9.7 prints `--` and treats the remaining words as operands. Only a sole `--help` or `--version` requests special output. The example now handles other double-dash words within its existing input budget, applying any preceding valid flags. Standalone help and version, disabled calls, explicit originals for leading-dash calls, POSIX mode, closed streams and large split output still hand over before writing.
@@ -72,7 +107,7 @@ Median RSS in KiB across 15 blocked-write snapshots for split 4,096 / 8,192 was 
 
 At `f43ef47`, split plain operands totaling 4,096 or 8,192 bytes including spaces, before the newline, could produce the wrong diagnostic on `/dev/full`. With `argv[0]` set to `echo` and `LC_ALL=C`, both programs exited 1. GNU echo 9.7 printed `echo: write error` while the example added `: No space left on device`. At 4,096 bytes the split case failed during a GNU buffer flush. With one word of the same length, GNU also attempted a separate newline write and reported the OS error. Ordinary files and pipes matched.
 
-The example now uses the existing 4,096-byte budget for multiple plain words, including spaces and the newline. Larger multiword calls hand over before writing, even when the destination would accept the output. Single plain words stay native. The tests compared files, pipes, full devices and broken pipes across 11 lengths and five operand layouts. Traces blocked a second exec for native cases and checked that handover preceded any write for the others.
+At `b4e4efc`, the example applied the 4,096-byte budget to multiple plain words, including spaces and the newline. Larger multiword calls handed over before writing, even when the destination would accept the output. Single plain words still stayed native at that revision. The tests compared files, pipes, full devices and broken pipes across 11 lengths and five operand layouts. Traces blocked a second exec for native cases and checked that handover preceded any write for the others.
 
 Two trials on December 29, 2026 rotated 11 cases and four executables on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 396 measured rounds with fresh processes named `echo` writing to `/dev/null`. Cells give median wall time / child CPU time in µs. The duplicate was a byte-identical baseline copy. Lengths exclude the newline.
 

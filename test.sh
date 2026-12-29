@@ -572,11 +572,11 @@ for length in 4095 4096 4097 8192; do
   right=${word//a/b}
   for layout in single split trailing-empty; do
     case "$layout" in
-      single) plain=("$word"); fallback=0 ;;
-      split) plain=("${word:0:length/2}" "${right:length/2+1}"); fallback=$((length >= 4096)) ;;
-      trailing-empty) plain=("${word:1}" ""); fallback=$((length >= 4096)) ;;
+      single) plain=("$word") ;;
+      split) plain=("${word:0:length/2}" "${right:length/2+1}") ;;
+      trailing-empty) plain=("${word:1}" "") ;;
     esac
-    is "plain $layout dispatch at $length bytes" "$(ran "$e" "${plain[@]}")" "$fallback"
+    is "plain $layout dispatch at $length bytes" "$(ran "$e" "${plain[@]}")" "$((length >= 4096))"
     "$o" "${plain[@]}" > "$t/expected"
     is "plain $layout output at $length bytes" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
     "$o" "${plain[@]}" > /dev/full 2>"$t/expected"
@@ -584,16 +584,16 @@ for length in 4095 4096 4097 8192; do
     "$e" "${plain[@]}" > /dev/full 2>"$t/actual"
     is "plain $layout write failure status at $length bytes" "$?" "$expected"
     is "plain $layout write error at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
-    if [[ $layout == split && ( $length == 4096 || $length == 8192 ) ]]; then
-      # GNU can still emit later words after a failed flush. Compare the surviving bytes.
+    if [[ $length -ge 4096 && ( $layout == single || $layout == split ) ]]; then
+      # GNU can still emit later words or the newline after a failed flush.
       for nth in 1 2; do
         fault="inject=write:error=EIO:when=$nth"
         strace -qq -e "$fault" -o "$t/log" "$o" "${plain[@]}" > "$t/reference" 2> "$t/expected"
-        is "GNU split write $nth fails at $length bytes" "$?" 1
+        is "GNU $layout write $nth fails at $length bytes" "$?" 1
         strace -qq -e "$fault" -o "$t/log" "$e" "${plain[@]}" > "$t/out" 2> "$t/actual"
-        is "split write $nth status at $length bytes" "$?" 1
-        is "split write $nth output at $length bytes" "$(cmp "$t/reference" "$t/out"; echo $?)" 0
-        is "split write $nth diagnostic at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
+        is "$layout write $nth status at $length bytes" "$?" 1
+        is "$layout write $nth output at $length bytes" "$(cmp "$t/reference" "$t/out"; echo $?)" 0
+        is "$layout write $nth diagnostic at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
       done
     fi
   done
