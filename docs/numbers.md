@@ -1,5 +1,36 @@
 # Echo benchmarks
 
+## Combined `-ne` and `-en`
+
+The short echo example decodes escapes without a final newline for either combined option. Only `\c` stops later words. Separate options such as `-e -n`, another leading option, and calls exceeding the existing 4,096-byte budget still hand over before writing. The budget includes separators and one reserved byte. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
+At `d7206bd`, 120 alternating launches of `-ne 'x\c'` took 915.9 µs at the median versus 697.5 µs for GNU echo 9.7. Tracing showed a second exec into GNU. The new binary wrote one byte directly. Both option orders also passed with a second exec blocked.
+
+Two trials on December 29, 2026 rotated all cases and binaries on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 512 measured rounds with fresh processes writing to `/dev/null`. Each cell gives median wall time / child CPU time in µs. The duplicate was a byte-identical copy of the baseline.
+
+| Trial | Arguments | Baseline `d7206bd` | Duplicate | Native combined | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | `-ne 'x\c'` | 947.4 / 825 | 928.4 / 821 | 286.5 / 211 | 692.2 / 602 |
+| 2 | `-ne 'x\c'` | 950.4 / 829.5 | 944.7 / 827.5 | 290.7 / 212 | 705.7 / 610 |
+| 1 | `-en a '' '\x00' end` | 932.6 / 819 | 935.7 / 825.5 | 290.4 / 213 | 703.0 / 606 |
+| 2 | `-en a '' '\x00' end` | 951.5 / 830 | 968.9 / 843 | 290.4 / 212 | 711.1 / 614 |
+| 1 | `hello world` | 289.9 / 213 | 278.8 / 208 | 284.8 / 210 | 690.1 / 606 |
+| 2 | `hello world` | 277.6 / 205 | 288.6 / 209 | 282.3 / 206.5 | 708.1 / 612 |
+| 1 | `-e 'a\tb'` | 286.0 / 209 | 282.7 / 209 | 282.5 / 208 | 698.0 / 609 |
+| 2 | `-e 'a\tb'` | 277.9 / 206 | 288.3 / 212 | 282.1 / 208 | 707.1 / 610 |
+| 1 | `-e '\q\c' end` | 290.9 / 213.5 | 279.6 / 207 | 281.6 / 210 | 696.2 / 606 |
+| 2 | `-e '\q\c' end` | 282.8 / 209 | 291.9 / 214.5 | 286.0 / 211.5 | 708.0 / 608 |
+| 1 | Disabled `-e 'a\101\c'` | 947.9 / 838.5 | 933.6 / 825 | 947.3 / 828 | 699.5 / 607.5 |
+| 2 | Disabled `-e 'a\101\c'` | 936.8 / 825 | 952.7 / 833 | 947.7 / 826 | 705.8 / 613 |
+| 1 | `-e 'a\101\c'` | 290.4 / 214.5 | 281.9 / 210 | 285.2 / 211 | 698.3 / 608 |
+| 2 | `-e 'a\101\c'` | 281.7 / 208 | 295.1 / 217 | 282.2 / 209 | 710.1 / 609 |
+| 1 | `-e -n 'x\c'` | 939.9 / 827.5 | 933.7 / 828 | 938.8 / 829 | 703.3 / 607 |
+| 2 | `-e -n 'x\c'` | 948.5 / 829 | 939.0 / 824.5 | 952.6 / 830 | 703.9 / 608 |
+
+All six controls improved in wall time against the primary baseline in trial 1. In trial 2 plain, tab, stop, disabled, octal and separate options slowed by 1.7%, 1.5%, 1.1%, 1.2%, 0.2% and 0.4% respectively. The identical baselines differed by up to 4.8%. Disabled and separate options still cost more than direct GNU.
+
+For `-ne 'x\c'`, median RSS across 15 snapshots blocked on a full pipe was 232 KiB, versus 1,440 and 1,448 KiB after handover for the baseline copies and 1,476 KiB for GNU. These snapshots exclude earlier peaks. The example grew from 205,520 to 205,648 bytes. GNU was 43,432 bytes. BusyBox was unavailable.
+
 ## Octal escapes with `-e`
 
 The short echo example now consumes up to three octal digits after an optional leading zero and emits the low byte. A lone `\0` emits NUL. With a second exec blocked, all 512 three-digit values with and without the leading zero matched GNU echo 9.7. Tracing `-e 'a\101\c'` showed one native write of `aA`. At `83d9534` the example executed GNU echo before writing.

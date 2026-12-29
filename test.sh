@@ -491,6 +491,18 @@ done
 is "an immediate stop skips later numeric escapes" "$(ran "$e" -e '\c' '\101')" 0
 is "an immediate stop writes nothing" "$(wc -c < "$t/out")" 0
 is "another option after -e goes to the original" "$(ran "$e" -e -n hi)" 1
+for option in -ne -en; do
+  for operand in 'x\c' '\x00' '' 'a\tb'; do
+    is "$option stays native" "$(ran "$e" "$option" first "" "$operand" end -n)" 0
+    "$o" "$option" first "" "$operand" end -n > "$t/expected"
+    is "$option preserves words until a stop" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+  done
+  is "$option with another option hands over" "$(ran "$e" "$option" -E 'x\c')" 1
+  "$o" "$option" -E 'x\c' > "$t/expected"
+  is "$option hands over before writing" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+  is "disabled $option hands over" "$(BLOOD_TOOLS_OFF=1 ran "$e" "$option" x)" 1
+  is "configured $option hands over" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" "$option" x)" 1
+done
 is "configured -e goes to the original" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" -e x)" 1
 is "disabled -e goes to the original" "$(BLOOD_TOOLS_OFF=1 ran "$e" -e x)" 1
 is "POSIX -e goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -e x)" 1
@@ -511,7 +523,8 @@ is "POSIX -n goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -n x)" 1
 is "closed output with -n goes to the original" "$(ran bash -c '"$1" -n x >&-' _ "$e")" 1
 for length in 4095 4096; do
   printf -v word '%*s' "$length" ''
-  for option in -n -e; do
+  is "-ne dispatch at $length bytes" "$(ran "$e" -ne "$word")" "$((length == 4096))"
+  for option in -n -e -ne -en; do
     "$o" "$option" "$word" > /dev/full 2>"$t/expected"
     expected=$?
     "$e" "$option" "$word" > /dev/full 2>"$t/actual"

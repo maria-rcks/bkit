@@ -1,4 +1,4 @@
-/// `echo` for plain words, leading `-n` options and simple `-e` escapes.
+/// `echo` for plain words, leading `-n` options and short `-e`, `-ne` or `-en` calls.
 namespace becho
 
 pub fn main() -> u8 {
@@ -9,13 +9,14 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
     let args = bkit.words()
     let first: u64 = 0
     while first < args.len() && std.bytes.eq(args[first], b"-n") { first += 1 }
-    let newline = first == 0
     let handover = first < args.len() && args[first].len() > 0 && args[first].view_of()[0] == '-'
-    let escapes = handover && newline && std.bytes.eq(args[0], b"-e")
+    let combined = handover && first == 0 && (std.bytes.eq(args[0], b"-ne") || std.bytes.eq(args[0], b"-en"))
+    let newline = first == 0 && !combined
+    let escapes = combined || (handover && first == 0 && std.bytes.eq(args[0], b"-e"))
     if escapes {
         first = 1
         handover = false
-        // Count separators and the newline before decoding. Leave full buffers to GNU echo.
+        // Count separators and reserve one byte even when the newline is suppressed.
         let size: u64 = 0
         for i in first..args.len() {
             let word = args[i].view_of()
@@ -31,6 +32,7 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }
     let out = std.bytes.Bytes.new()
+    let stopped = false
     for i in first..args.len() {
         if i > first { out.push_byte(' ') }
         if !escapes { out.push_bytes(args[i]); continue }
@@ -42,7 +44,7 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
             if slash == word.len { break }
             if slash + 1 == word.len { out.push_byte('\\'); break }
             let code = word[slash + 1]
-            if code == 'c' { newline = false; break }
+            if code == 'c' { stopped = true; break }
             at = slash + 2
             let byte: u8 = match code {
                 'a' => 7, 'b' => 8, 'e' => 27, 'f' => 12,
@@ -74,14 +76,13 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
             }
             out.push_byte(byte)
         }
-        // In escape mode only \c suppresses the newline and all remaining words.
-        if !newline { break }
+        if stopped { break }
     }
     // GNU echo can report a different write error when its buffer fills.
     if !newline && out.len() >= 4096 {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }
-    if newline { out.push_byte('\n') }
+    if newline && !stopped { out.push_byte('\n') }
     if out.len() == 0 { return 0 }
     try { std.sys.Stdio.write_out(out)?; 0 } catch {
         std.sys.IoError { kind, .. } => {
