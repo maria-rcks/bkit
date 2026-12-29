@@ -1,5 +1,42 @@
 # Echo benchmarks
 
+## Plain words and write errors
+
+At `f43ef47`, split plain operands totaling 4,096 or 8,192 bytes including spaces, before the newline, could produce the wrong diagnostic on `/dev/full`. With `argv[0]` set to `echo` and `LC_ALL=C`, both programs exited 1. GNU echo 9.7 printed `echo: write error` while the example added `: No space left on device`. At 4,096 bytes the split case failed during a GNU buffer flush. With one word of the same length, GNU also attempted a separate newline write and reported the OS error. Ordinary files and pipes matched.
+
+The example now uses the existing 4,096-byte budget for multiple plain words, including spaces and the newline. Larger multiword calls hand over before writing, even when the destination would accept the output. Single plain words stay native. The tests compared files, pipes, full devices and broken pipes across 11 lengths and five operand layouts. Traces blocked a second exec for native cases and checked that handover preceded any write for the others.
+
+Two trials on December 29, 2026 rotated 11 cases and four executables on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 396 measured rounds with fresh processes named `echo` writing to `/dev/null`. Cells give median wall time / child CPU time in µs. The duplicate was a byte-identical baseline copy. Lengths exclude the newline.
+
+| Trial | Case | Baseline `f43ef47` | Duplicate | Size check | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | `hello world` | 312.4 / 226 | 293.8 / 215 | 297.4 / 219 | 735.6 / 644 |
+| 2 | `hello world` | 288.8 / 213 | 297.9 / 217 | 291.8 / 215 | 734.0 / 632.5 |
+| 1 | Disabled `hello world` | 993.4 / 874.5 | 993.6 / 872.5 | 995.0 / 873 | 740.8 / 642 |
+| 2 | Disabled `hello world` | 973.4 / 857 | 989.0 / 869.5 | 996.7 / 862 | 724.1 / 634 |
+| 1 | One word, 4095 | 356.1 / 267 | 344.6 / 259.5 | 345.6 / 264 | 742.2 / 643.5 |
+| 2 | One word, 4095 | 329.1 / 251 | 340.7 / 256.5 | 329.9 / 254 | 732.6 / 637 |
+| 1 | One word, 4096 | 353.1 / 264 | 341.5 / 260 | 346.5 / 263 | 740.0 / 640.5 |
+| 2 | One word, 4096 | 334.0 / 252 | 340.5 / 259 | 334.7 / 256 | 741.2 / 638 |
+| 1 | One word, 8192 | 370.0 / 282 | 355.5 / 272 | 366.6 / 281 | 754.9 / 659 |
+| 2 | One word, 8192 | 345.9 / 269.5 | 359.4 / 274 | 351.1 / 269 | 737.5 / 641 |
+| 1 | Split, 4095 | 346.7 / 257 | 332.4 / 252.5 | 337.0 / 255 | 748.0 / 644 |
+| 2 | Split, 4095 | 332.6 / 248 | 336.9 / 254 | 330.7 / 251 | 732.9 / 635 |
+| 1 | Split, 4096 | 365.9 / 278 | 367.7 / 279 | 1041.4 / 915.5 | 738.3 / 640 |
+| 2 | Split, 4096 | 357.9 / 271 | 356.3 / 272 | 1014.4 / 889.5 | 737.7 / 635 |
+| 1 | Split, 8192 | 395.0 / 303 | 402.8 / 306 | 1055.0 / 935.5 | 760.6 / 652 |
+| 2 | Split, 8192 | 381.6 / 295 | 380.4 / 295 | 1025.7 / 909.5 | 738.2 / 638.5 |
+| 1 | `-ne 'x\c'` | 301.3 / 218.5 | 289.2 / 214 | 300.7 / 221.5 | 749.7 / 646 |
+| 2 | `-ne 'x\c'` | 284.6 / 210 | 297.7 / 218 | 289.9 / 215 | 720.5 / 628.5 |
+| 1 | 128 copies of `word` | 437.3 / 346 | 438.2 / 345.5 | 436.4 / 348 | 784.8 / 679 |
+| 2 | 128 copies of `word` | 423.7 / 335 | 438.7 / 345 | 430.3 / 342 | 761.4 / 654 |
+| 1 | `-- -n` | 1009.7 / 884.5 | 1002.4 / 879.5 | 1013.3 / 880 | 739.9 / 639 |
+| 2 | `-- -n` | 969.2 / 853 | 975.2 / 852.5 | 970.7 / 857 | 734.2 / 637.5 |
+
+The correctness fix cost 2.83–2.85× the previous wall time for split 4,096-byte calls and 2.67–2.69× for split 8,192-byte calls. Native plain moved by −4.8% and +1.0% against the primary baseline, while its duplicate moved by −6.0% and +3.2%. Disabled plain slowed by 0.2% and 2.4%, with its duplicate up 0.02% and 1.6%. These trials do not establish a stable short-call change. Double dash slowed by 0.4% and 0.2%. Single words, `-ne` and 128 words improved in trial 1 and slowed by 0.2–1.9% in trial 2.
+
+Median RSS across 15 snapshots blocked on a full pipe rose from 244 to 1,424 KiB for split 4,096-byte output after handover. Direct GNU used 1,452 KiB. Native plain stayed at 232 KiB and one 4,096-byte word stayed at 244 KiB. Disabled plain went from 1,420 to 1,448 KiB after handover. These snapshots do not measure peak memory. The example grew from 205,008 to 205,072 bytes. GNU was 43,432 bytes. BusyBox was unavailable. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Disabled calls
 
 With `BLOOD_TOOLS_OFF=1`, the example now hands the original arguments to GNU echo immediately after collecting them. This skips option parsing and the operand size check. At `8a65e41` and in the new build, tracing `-enZ 'x\c'` showed one exec of the original before any write. The required second executable still costs time. The short call showed **no measurable speedup**.

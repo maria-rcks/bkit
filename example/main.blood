@@ -36,7 +36,8 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
         escapes = next_escapes
         first += 1
     }
-    if leading_dash && !handover {
+    // GNU can flush between plain words and report a different write error.
+    if !handover && (leading_dash || args.len() > 1) {
         // Count separators and reserve one byte even when the newline is suppressed.
         let size: u64 = 0
         for i in first..args.len() {

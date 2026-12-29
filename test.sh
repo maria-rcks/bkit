@@ -557,6 +557,26 @@ $(printf 'a\tb')"
 is "disabled -n goes to the original" "$(BLOOD_TOOLS_OFF=1 ran "$e" -n x)" 1
 is "POSIX -n goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -n x)" 1
 is "closed output with -n goes to the original" "$(ran bash -c '"$1" -n x >&-' _ "$e")" 1
+for length in 4095 4096 4097 8192; do
+  printf -v word '%*s' "$length" ''
+  word=${word// /a}
+  right=${word//a/b}
+  for layout in single split trailing-empty; do
+    case "$layout" in
+      single) plain=("$word"); fallback=0 ;;
+      split) plain=("${word:0:length/2}" "${right:length/2+1}"); fallback=$((length >= 4096)) ;;
+      trailing-empty) plain=("${word:1}" ""); fallback=$((length >= 4096)) ;;
+    esac
+    is "plain $layout dispatch at $length bytes" "$(ran "$e" "${plain[@]}")" "$fallback"
+    "$o" "${plain[@]}" > "$t/expected"
+    is "plain $layout output at $length bytes" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+    "$o" "${plain[@]}" > /dev/full 2>"$t/expected"
+    expected=$?
+    "$e" "${plain[@]}" > /dev/full 2>"$t/actual"
+    is "plain $layout write failure status at $length bytes" "$?" "$expected"
+    is "plain $layout write error at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
+  done
+done
 for length in 4095 4096; do
   printf -v word '%*s' "$length" ''
   is "-ne dispatch at $length bytes" "$(ran "$e" -ne "$word")" "$((length == 4096))"
