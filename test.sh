@@ -474,10 +474,18 @@ for operand in '\0101' '\101' '\x00\101' '\x41\0101' '\0' '\1' '\400\0777' '\101
   "$o" -e 'a\tb' "$operand" 23 > "$t/expected"
   is "octal bytes and operand boundaries match" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
 done
-for operand in '\0101' '\101' '\x00\101' '\x41\0101'; do
-  is "mixed flags hand over before writing" "$(ran "$e" -e -n 'a\tb' "$operand" end)" 1
-  "$o" -e -n 'a\tb' "$operand" end > "$t/expected"
-  is "fallback preserves the entire call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+for first in -e -n; do
+  if [ "$first" = -e ]; then second=-n; else second=-e; fi
+  for operand in '\0101' '\101' '\x00\101' '\x41\0101' 'x\c' ''; do
+    is "$first $second stays native" "$(ran "$e" "$first" "$second" 'a\tb' "$operand" end)" 0
+    "$o" "$first" "$second" 'a\tb' "$operand" end > "$t/expected"
+    is "separate options preserve exact bytes" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+  done
+  for extra in -n -e -E -z; do
+    is "$first $second $extra hands over before writing" "$(ran "$e" "$first" "$second" "$extra" 'a\tb' '\x00' end)" 1
+    "$o" "$first" "$second" "$extra" 'a\tb' '\x00' end > "$t/expected"
+    is "fallback preserves the entire call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+  done
 done
 is "literal -e stays native" "$(ran "$e" -e hello; cat "$t/out")" "0
 hello"
@@ -490,7 +498,7 @@ for operand in 'x\cy' 'a\q\c' '\c\x41' '\\c' '\\\c'; do
 done
 is "an immediate stop skips later numeric escapes" "$(ran "$e" -e '\c' '\101')" 0
 is "an immediate stop writes nothing" "$(wc -c < "$t/out")" 0
-is "another option after -e goes to the original" "$(ran "$e" -e -n hi)" 1
+is "repeated -e goes to the original" "$(ran "$e" -e -e hi)" 1
 for option in -ne -en; do
   for operand in 'x\c' '\x00' '' 'a\tb'; do
     is "$option stays native" "$(ran "$e" "$option" first "" "$operand" end -n)" 0
@@ -516,7 +524,7 @@ is "handles repeated -n without handing over" "$(ran "$e" -n -n "$odd" "" x -e)"
 is "preserves every byte without a newline" "$(od -c < "$t/out")" "$("$o" -n -n "$odd" "" x -e | od -c)"
 is "bare -n writes nothing" "$(ran "$e" -n; wc -c < "$t/out")" "0
 0"
-is "another option after -n goes to the original" "$(ran "$e" -n -e 'a\tb'; cat "$t/out")" "1
+is "repeated -n followed by -e goes to the original" "$(ran "$e" -n -n -e 'a\tb'; cat "$t/out")" "1
 $(printf 'a\tb')"
 is "disabled -n goes to the original" "$(BLOOD_TOOLS_OFF=1 ran "$e" -n x)" 1
 is "POSIX -n goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -n x)" 1
@@ -524,6 +532,7 @@ is "closed output with -n goes to the original" "$(ran bash -c '"$1" -n x >&-' _
 for length in 4095 4096; do
   printf -v word '%*s' "$length" ''
   is "-ne dispatch at $length bytes" "$(ran "$e" -ne "$word")" "$((length == 4096))"
+  is "-e -n dispatch at $length bytes" "$(ran "$e" -e -n "$word")" "$((length == 4096))"
   for option in -n -e -ne -en; do
     "$o" "$option" "$word" > /dev/full 2>"$t/expected"
     expected=$?
@@ -557,7 +566,7 @@ b"
 sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
 QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
 [ -x "$t/bkit-echo" ] || exit 1
-is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e -n 'x\101' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e -n -E 'x\101' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 # The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
 cp "$t/bkit-echo" "$t/copy" || exit 1

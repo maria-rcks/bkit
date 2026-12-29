@@ -1,8 +1,37 @@
 # Echo benchmarks
 
+## Separate `-e -n` and `-n -e`
+
+The example now handles one standalone `-e` and one standalone `-n` in either order within the short input budget. An additional leading option still hands over before writing. At `c9e604d`, 120 alternating launches per order with `'x\c'` took 960.0 and 949.5 µs at the median versus 715.5 and 710.0 µs for GNU echo 9.7. Tracing showed a second exec in both orders. Both new paths wrote one byte directly and passed with a second exec blocked.
+
+Two trials on December 29, 2026 rotated eight cases and four binaries on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 512 measured rounds with fresh processes writing to `/dev/null`. Each cell gives median wall time / child CPU time in µs. The duplicate was a byte-identical copy of the baseline.
+
+| Trial | Arguments | Baseline `c9e604d` | Duplicate | Native separate options | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | `-e -n 'x\c'` | 943.4 / 826.5 | 936.1 / 821 | 290.3 / 211 | 703.9 / 607.5 |
+| 2 | `-e -n 'x\c'` | 924.8 / 819.5 | 935.4 / 818.5 | 284.9 / 209 | 693.5 / 601 |
+| 1 | `-n -e 'x\c'` | 931.3 / 823 | 927.6 / 819 | 290.0 / 213 | 699.6 / 604 |
+| 2 | `-n -e 'x\c'` | 933.1 / 822 | 931.9 / 828.5 | 284.2 / 209 | 689.0 / 601.5 |
+| 1 | `hello world` | 293.8 / 213 | 280.7 / 208 | 280.2 / 207 | 694.8 / 604 |
+| 2 | `hello world` | 273.7 / 202 | 278.3 / 205 | 274.6 / 203 | 694.5 / 605 |
+| 1 | `-ne 'x\c'` | 286.8 / 210 | 278.1 / 204 | 281.9 / 207.5 | 696.1 / 607 |
+| 2 | `-ne 'x\c'` | 275.7 / 204 | 279.9 / 207 | 275.6 / 205.5 | 692.2 / 605 |
+| 1 | `-en a '' '\x00' end` | 284.5 / 209 | 283.4 / 208 | 280.5 / 209 | 696.7 / 605 |
+| 2 | `-en a '' '\x00' end` | 281.6 / 208 | 292.2 / 215 | 283.8 / 211 | 695.1 / 597 |
+| 1 | Disabled `-e -n 'x\c'` | 952.2 / 833 | 936.5 / 825 | 938.2 / 825 | 700.9 / 604 |
+| 2 | Disabled `-e -n 'x\c'` | 936.6 / 819 | 930.3 / 817 | 923.4 / 812 | 700.0 / 600 |
+| 1 | `-e -n -E 'x\c'` | 932.1 / 822 | 931.5 / 823.5 | 932.5 / 822.5 | 701.2 / 605 |
+| 2 | `-e -n -E 'x\c'` | 933.9 / 823 | 932.0 / 821 | 931.2 / 817.5 | 692.9 / 602.5 |
+| 1 | `-e 'a\tb'` | 291.2 / 215 | 284.0 / 208 | 285.3 / 210.5 | 691.9 / 604.5 |
+| 2 | `-e 'a\tb'` | 276.4 / 206 | 287.2 / 211 | 279.9 / 208 | 690.5 / 601 |
+
+Compared with the primary baseline, the extra option slowed by 0.04% in trial 1. Plain, `-en` and tab slowed by 0.3%, 0.8% and 1.3% in trial 2. Each improved in the other trial. The identical baseline copies differed by up to 4.5%. Disabled and extra-option calls still cost more than direct GNU.
+
+For `-e -n 'x\c'`, median RSS across 15 snapshots blocked on a full pipe was 232 KiB, versus 1,444 KiB after handover for both baseline copies and 1,448 KiB for GNU. These snapshots do not measure peak memory. The example grew from 205,648 to 205,968 bytes. GNU was 43,432 bytes. BusyBox was unavailable. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Combined `-ne` and `-en`
 
-The short echo example decodes escapes without a final newline for either combined option. Only `\c` stops later words. Separate options such as `-e -n`, another leading option, and calls exceeding the existing 4,096-byte budget still hand over before writing. The budget includes separators and one reserved byte. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+The short echo example decodes escapes without a final newline for either combined option. Only `\c` stops later words. At `c9e604d`, separate options such as `-e -n`, another leading option, and calls exceeding the existing 4,096-byte budget still handed over before writing. The budget includes separators and one reserved byte. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
 
 At `d7206bd`, 120 alternating launches of `-ne 'x\c'` took 915.9 µs at the median versus 697.5 µs for GNU echo 9.7. Tracing showed a second exec into GNU. The new binary wrote one byte directly. Both option orders also passed with a second exec blocked.
 

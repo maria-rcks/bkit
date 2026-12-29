@@ -1,4 +1,4 @@
-/// `echo` for plain words, leading `-n` options and short `-e`, `-ne` or `-en` calls.
+/// `echo` for plain words, leading `-n` options and short `-e` calls with optional `-n`.
 namespace becho
 
 pub fn main() -> u8 {
@@ -12,9 +12,14 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
     let handover = first < args.len() && args[first].len() > 0 && args[first].view_of()[0] == '-'
     let combined = handover && first == 0 && (std.bytes.eq(args[0], b"-ne") || std.bytes.eq(args[0], b"-en"))
     let newline = first == 0 && !combined
-    let escapes = combined || (handover && first == 0 && std.bytes.eq(args[0], b"-e"))
+    let escapes = combined || (handover && first <= 1 && std.bytes.eq(args[first], b"-e"))
     if escapes {
-        first = 1
+        first += 1
+        // Only a standalone leading -e may consume a following -n.
+        if newline && first < args.len() && std.bytes.eq(args[first], b"-n") {
+            first += 1
+            newline = false
+        }
         handover = false
         // Count separators and reserve one byte even when the newline is suppressed.
         let size: u64 = 0
