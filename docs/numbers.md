@@ -1,8 +1,29 @@
 # Echo benchmarks
 
+## Stop output with `\c`
+
+In short calls with a single leading `-e`, the example now stops at `\c` and writes the decoded prefix without a newline. It keeps the space before a stopped operand. Numeric escapes before the stop still require GNU echo. Those after it are ignored. The 4,096-byte input budget still counts all operands, separators and the potential newline.
+
+For `-e '\q\c' end`, tracing showed a second exec into GNU echo at `6bdb535`. The new build wrote two bytes itself. Median wall times below are in microseconds from two interleaved 504-round runs on December 29, 2026, using the method in the next section.
+
+| Arguments | Baseline `6bdb535` | Native stop | GNU echo 9.7 |
+|---|---:|---:|---:|
+| `-e '\q\c' end` | 916.8 / 931.7 | 279.7 / 285.4 | 683.9 / 690.0 |
+| `-e '\c'` | 907.1 / 926.7 | 282.5 / 285.3 | 678.0 / 681.8 |
+| `hello world` | 279.6 / 276.4 | 271.7 / 284.9 | 680.5 / 689.7 |
+| `-e 'a\tb'` | 279.1 / 281.7 | 278.1 / 281.6 | 682.0 / 691.4 |
+| `-e 'a\qb'` | 276.2 / 281.3 | 270.2 / 291.3 | 681.9 / 690.4 |
+| Disabled `-e '\q\c' end` | 920.0 / 930.2 | 915.0 / 933.4 | 689.8 / 697.0 |
+| `-e 'a\x41\c'` | 914.9 / 929.4 | 918.8 / 936.4 | 680.9 / 698.2 |
+| `-ne 'x\c'` | 908.2 / 930.1 | 907.5 / 933.5 | 687.1 / 695.9 |
+
+For `-e '\q\c' end`, median child CPU time fell from 811 / 820 µs to 206 / 209 µs. GNU used 592 / 598 µs. Median RSS across 15 snapshots while blocked writing to a full pipe fell from 1,440 KiB after handover to 228 KiB. Direct GNU used 1,436 KiB. These snapshots exclude earlier peaks. Both example binaries were 205,200 bytes.
+
+Numeric handover slowed by 0.4–0.8%. Plain, unknown, disabled and mixed-flag controls improved in the first run and slowed by 3.1%, 3.6%, 0.3% and 0.4% respectively in the second. Disabled, numeric and mixed-flag calls still cost more than direct GNU. BusyBox was unavailable. Only the example changed.
+
 ## Unknown escapes and trailing backslashes
 
-GNU echo 9.7 preserves unknown escapes and a backslash at the end of an operand. The short `-e` path now does the same. On `f4aae34`, both cases looked up the original and executed `/usr/bin/echo`. The new trace showed one write and no second exec. Octal, hex and `\c` still hand over the original arguments before any write, even after a decoded tab and an unknown escape.
+GNU echo 9.7 preserves unknown escapes and a backslash at the end of an operand. The short `-e` path now does the same. On `f4aae34`, both cases looked up the original and executed `/usr/bin/echo`. The new trace showed one write and no second exec. At `6bdb535`, octal, hex and `\c` still handed over the original arguments before any write, even after a decoded tab and an unknown escape.
 
 Median wall time in microseconds on December 29, 2026. Each run rotated the three executables and eight cases together on one Linux x86-64 core, with 20 warmup rounds and 504 measured rounds. The second run reversed the order within each round. Each sample started a fresh process with output to `/dev/null`.
 

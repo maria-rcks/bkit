@@ -464,7 +464,7 @@ for operand in '\q' 'trailing\' '\8\9' '\Q\n\q' $'\\\xff'; do
   "$o" -e 'a\tb' "$operand" end > "$t/expected"
   is "literal backslashes preserve bytes and word boundaries" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
 done
-for operand in '\0101' '\101' '\x41' 'a\q\c' '\q\x00'; do
+for operand in '\0101' '\101' '\x41' '\x41\c' '\q\x00'; do
   is "unsupported escape hands over before writing" "$(ran "$e" -e 'a\tb' "$operand" end)" 1
   "$o" -e 'a\tb' "$operand" end > "$t/expected"
   is "fallback preserves the entire call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
@@ -473,8 +473,13 @@ is "literal -e stays native" "$(ran "$e" -e hello; cat "$t/out")" "0
 hello"
 is "literal -e stops parsing at the first operand" "$(ran "$e" -e "" "$odd" -n)" 0
 is "literal -e preserves bytes and newline" "$(od -c < "$t/out")" "$("$o" -e "" "$odd" -n | od -c)"
-is "a later escape hands over the entire call" "$(ran "$e" -e word 'x\cy'; cat "$t/out")" "1
-word x"
+for operand in 'x\cy' 'a\q\c' '\c\x41' '\\c' '\\\c'; do
+  is "stop and escaped backslashes stay native" "$(ran "$e" -e 'a\tb' "" "$operand" end)" 0
+  "$o" -e 'a\tb' "" "$operand" end > "$t/expected"
+  is "stop preserves the exact prefix and spacing" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+done
+is "an immediate stop skips later numeric escapes" "$(ran "$e" -e '\c' '\101')" 0
+is "an immediate stop writes nothing" "$(wc -c < "$t/out")" 0
 is "another option after -e goes to the original" "$(ran "$e" -e -n hi)" 1
 is "configured -e goes to the original" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" -e x)" 1
 is "disabled -e goes to the original" "$(BLOOD_TOOLS_OFF=1 ran "$e" -e x)" 1
@@ -529,7 +534,7 @@ b"
 sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
 QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
 [ -x "$t/bkit-echo" ] || exit 1
-is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e 'x\c' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e 'x\x41' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 # The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
 cp "$t/bkit-echo" "$t/copy" || exit 1
