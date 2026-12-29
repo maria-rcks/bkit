@@ -1,5 +1,34 @@
 # Echo benchmarks
 
+## Moving argument buffers into the shared kit
+
+With `BLOOD_TOOLS_OFF=1`, two 160-round checks of `echo hello world` gave 974.9 and 955.2 µs at `6e013b6` versus 961.5 and 980.6 µs at `c18495d`. The difference changed direction. Direct GNU echo 9.7 took 713.9 and 727.4 µs. Disabled calls still need a second exec.
+
+Blood 0.0.23 emitted a buffer copy and drop for each owned nonempty argument in `words()`. Moving the fresh value into the vector removed those operations. The handover code still packs the argument list once. For a 65,536-byte operand, traces before the second exec went from eight mappings and one unmap to seven mappings and no unmaps. Median minor faults across both executables fell from 159–160 to 143 for large inputs. Short calls and 512 arguments retained the same median fault counts.
+
+Two trials rotated 11 cases and four binaries on one Linux x86-64 core in opposite orders. Each used 20 warmup rounds and 352 measured rounds of fresh processes named `echo`, with `LC_ALL=C` and output to `/dev/null`. Cells give median wall / child CPU time in µs. The duplicate was byte-identical to `6e013b6`. The first five cases in each trial were disabled. The 512 arguments repeated `hello`, an empty word, `x` and `a b`. Option groups contained 65,536 letters after the dash, all `n` except for an initial `z` in the invalid group, followed by the operand `ok`.
+
+| Case | Trial | 6e013b6 | Duplicate | Move | GNU |
+|---|---:|---:|---:|---:|---:|
+| Disabled hello world | 1 | 971.8 / 851 | 974.6 / 850.5 | 986.8 / 856 | 726.2 / 621.5 |
+| Disabled hello world | 2 | 952.2 / 828.5 | 959.4 / 835 | 945.1 / 831 | 723.4 / 610 |
+| 512 arguments | 1 | 1431.8 / 1260 | 1432.7 / 1263 | 1419.9 / 1237.5 | 872.4 / 745 |
+| 512 arguments | 2 | 1393 / 1234.5 | 1435.1 / 1243 | 1376.8 / 1203.5 | 856.3 / 730 |
+| Valid group | 1 | 1555.4 / 1363.5 | 1495 / 1324.5 | 1479.8 / 1284.5 | 925.9 / 797.5 |
+| Valid group | 2 | 1449.5 / 1284 | 1451.2 / 1290 | 1399.1 / 1236 | 907 / 786 |
+| Invalid group | 1 | 1390.9 / 1223 | 1377.6 / 1218.5 | 1339.8 / 1170 | 834.2 / 709 |
+| Invalid group | 2 | 1357 / 1191.5 | 1345.7 / 1194 | 1298.9 / 1147.5 | 813.2 / 693 |
+| One 65,536-byte word | 1 | 1375.7 / 1217.5 | 1382.4 / 1214 | 1333.9 / 1174 | 825.2 / 704.5 |
+| One 65,536-byte word | 2 | 1369.3 / 1203 | 1390.7 / 1237 | 1324.2 / 1161.5 | 812.4 / 697 |
+
+Large disabled inputs improved by 3.0–4.9% against the primary baseline. The 512-argument case improved by 0.8–1.2%. Disabled short calls moved by +1.5% and −0.7%, with CPU up 5 and 2.5 µs. Identical copies differed by up to 4.3%. These results show no consistent short-call speedup.
+
+Plain short, 4,096 and 8,192 bytes took 285–305, 334–348 and 351–358 µs. Trial 1 improved, while trial 2 slowed by 2.0%, 0.7% and 1.5% respectively. The `-n` controls took 318–322 and 332–335 µs, improving in trial 1 and slowing by 0.3% and 0.2% in trial 2. Split 4,096 still handed over at 983–1,026 µs, within 0.2% of baseline.
+
+Median RSS across 11 snapshots blocked on a full pipe stayed at 248 / 256 KiB for plain 4,096 / 8,192 and 248 / 260 KiB with `-n`. Short native fell from 236 to 232 KiB. Disabled short rose from 1,436 to 1,452 KiB, and 512 arguments from 1,424 to 1,456 KiB. Those snapshots measured GNU after exec. Pre-exec RSS and peak memory remain unverified. The example shrank from 206,864 to 206,736 bytes.
+
+The current example and the example source from `v0.1.0` both passed handover checks with the changed kit. Rebuild the current example directly. Vendored and tag-pinned consumers need a release containing the change and a rebuild as described in the [guide](guide.md).
+
 ## One long plain word after -n
 
 At `c18495d`, a single 4,096-byte word after `-n` triggered a second exec. The example now uses the plain-word block writer for exactly `-n` and one operand that starts with a non-dash byte, under the same stdout and environment checks. GNU echo 9.7 writes the complete blocks together. With no pending newline, a failed block write discards the remainder and reports a generic write error. A successful block write at an exact multiple of 4,096 needs no further write. Failure while flushing a nonempty remainder includes the OS reason.

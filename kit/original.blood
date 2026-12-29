@@ -131,6 +131,6 @@ pub fn Original.run(o: Original, args: Vec<std.bytes.Bytes>) -> u8 needs { KitSy
 pub fn words() -> Vec<std.bytes.Bytes> needs { std.sys.Env } {
     let all: Vec<std.bytes.Bytes> = []
     let i: u64 = 0
-    while std.sys.Env.arg_bytes(i) is .Some(w) { all.push(w.clone()); i += 1 }
+    while std.sys.Env.arg_bytes(i) is .Some(w) { all.push(move w); i += 1 }
     all
 }

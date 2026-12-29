@@ -557,6 +557,11 @@ for ((i=0; i<128; i++)); do words+=("$i" "" "$odd" "a b"); done
 BLOOD_TOOLS_OFF=1 "$e" "${words[@]}" > "$t/out" || exit 1
 "$o" "${words[@]}" > "$t/expected" || exit 1
 is "handover preserves long argument lists byte for byte" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+printf -v group '%65536s' ''
+group=${group// /n}
+is "disabled long group hands over once" "$(BLOOD_TOOLS_OFF=1 ran "$e" "-$group" "" "$odd" "${words[@]}")" 1
+"$o" "-$group" "" "$odd" "${words[@]}" > "$t/expected" || exit 1
+is "handover preserves bytes after a long option" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
 is "handles repeated -n without handing over" "$(ran "$e" -n -n "$odd" "" x -e)" 0
 is "preserves every byte without a newline" "$(od -c < "$t/out")" "$("$o" -n -n "$odd" "" x -e | od -c)"
 is "bare -n writes nothing" "$(ran "$e" -n; wc -c < "$t/out")" "0
