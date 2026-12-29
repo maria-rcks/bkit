@@ -1,8 +1,41 @@
 # Echo benchmarks
 
+## Invalid short option groups
+
+The example now treats a lone `-` or a malformed single-dash group as the first operand. Earlier valid groups still apply. For example, `-e -nEZ` keeps escape decoding and the newline. The invalid group counts toward the 4,096-byte operand budget even at the start of the call. Double-dash words encountered during option scanning, explicit originals for leading-dash calls, disabled and POSIX modes still hand over before writing.
+
+At `71292e4`, 120 alternating launches of `-enZ 'x\c'` with the same invocation name (`echo`) took 1,003.7 µs at the median versus 731.6 µs for GNU echo 9.7. Tracing showed the baseline executing GNU echo. The new build wrote the nine bytes directly. All 128 combinations of three letters from `neEZ`, with and without a preceding `-e`, matched GNU with a second exec blocked.
+
+Two trials on December 29, 2026 rotated nine cases and four binaries on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup rounds and 504 measured rounds with fresh processes named `echo` writing to `/dev/null`. Cells show median wall time / child CPU time in µs. The duplicate was a byte-identical baseline copy.
+
+| Trial | Arguments | Baseline `71292e4` | Duplicate | Native operands | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | `-enZ 'x\c'` | 988.6 / 858 | 975.7 / 854 | 303.8 / 222 | 733.2 / 630.5 |
+| 2 | `-enZ 'x\c'` | 927.6 / 822.5 | 937.6 / 827 | 288.7 / 212 | 704.6 / 606.5 |
+| 1 | `-e -nEZ 'a\x00b'` | 977.4 / 858 | 976.0 / 860 | 303.5 / 221 | 733.2 / 632 |
+| 2 | `-e -nEZ 'a\x00b'` | 930.9 / 824 | 941.4 / 831 | 289.8 / 212 | 700.9 / 609 |
+| 1 | `- -n end` | 979.6 / 858.5 | 977.8 / 859 | 302.3 / 223 | 736.7 / 633.5 |
+| 2 | `- -n end` | 932.6 / 825 | 942.8 / 829 | 289.7 / 212 | 708.4 / 611 |
+| 1 | `hello world` | 304.3 / 225 | 291.8 / 218 | 292.2 / 216 | 726.5 / 630.5 |
+| 2 | `hello world` | 278.2 / 208 | 285.5 / 210 | 280.2 / 207 | 702.2 / 613 |
+| 1 | `-ne 'x\c'` | 294.9 / 216.5 | 290.1 / 216 | 293.8 / 215 | 733.7 / 634.5 |
+| 2 | `-ne 'x\c'` | 280.2 / 208 | 287.4 / 212 | 281.3 / 208 | 707.7 / 608.5 |
+| 1 | `-e -n 'x\c'` | 305.9 / 224 | 289.8 / 217 | 295.8 / 220 | 735.8 / 636 |
+| 2 | `-e -n 'x\c'` | 281.4 / 207.5 | 288.8 / 211 | 277.1 / 206 | 701.9 / 612 |
+| 1 | `-e -n -E 'x\c'` | 303.3 / 220 | 292.0 / 217 | 293.4 / 216 | 732.4 / 635 |
+| 2 | `-e -n -E 'x\c'` | 281.6 / 210 | 293.0 / 216 | 282.8 / 211 | 699.1 / 607 |
+| 1 | Disabled `-enZ 'x\c'` | 977.0 / 858 | 969.5 / 854 | 987.6 / 862 | 726.0 / 627 |
+| 2 | Disabled `-enZ 'x\c'` | 939.4 / 828 | 944.3 / 835 | 943.2 / 827 | 701.4 / 606 |
+| 1 | `-- -n` | 986.4 / 863.5 | 976.9 / 858 | 988.2 / 864.5 | 727.1 / 625 |
+| 2 | `-- -n` | 939.3 / 825.5 | 931.3 / 826 | 937.2 / 826 | 702.4 / 608 |
+
+Disabled calls slowed by 1.1% and 0.4% against the primary baseline. The double dash slowed by 0.2% in trial 1. Plain, combined and three-option calls slowed by 0.7%, 0.4% and 0.4% in trial 2. These last four controls improved in the other trial. Identical baselines differed by up to 5.3%. Disabled and double-dash calls still cost more than direct GNU.
+
+For `-enZ 'x\c'`, median RSS across 15 snapshots blocked on a full pipe was 232 KiB, versus 1,452 and 1,448 KiB after handover for the two baseline copies and 1,444 KiB for GNU. These snapshots do not measure peaks. The example grew from 205,328 to 205,392 bytes. GNU was 43,432 bytes. BusyBox was unavailable. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Repeated and grouped options
 
-The example scans leading groups of `n`, `e` and `E`. Any `n` suppresses the newline and the last `e` or `E` controls decoding. The first ordinary operand ends the scan. Malformed groups, long options and option calls exceeding the 4,096-byte operand budget still hand over before writing. All 120 valid groups of one through four letters matched GNU echo 9.7 with a second exec blocked.
+The example scans leading groups of `n`, `e` and `E`. Any `n` suppresses the newline and the last `e` or `E` controls decoding. The first ordinary operand ends the scan. At `71292e4`, malformed groups, long options and option calls exceeding the 4,096-byte operand budget still handed over before writing. All 120 valid groups of one through four letters matched GNU echo 9.7 with a second exec blocked.
 
 At `2e15ded`, 120 alternating launches of `-e -n -E 'x\c'` took 897.7 µs at the median versus 675.7 µs for GNU. Tracing showed a second exec into GNU. The new build wrote the three literal bytes directly.
 

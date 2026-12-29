@@ -11,20 +11,29 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
     let newline = true
     let escapes = false
     let handover = false
+    let leading_dash = false
     while first < args.len() {
         let word = args[first].view_of()
         if word.len == 0 || word[0] != '-' { break }
-        if word.len == 1 { handover = true; break }
+        leading_dash = true
+        if word.len == 1 { break }
+        if word[1] == '-' { handover = true; break }
+        // An invalid group is the first operand. Only commit flags from complete groups.
+        let next_newline = newline
+        let next_escapes = escapes
+        let valid = true
         for i in 1..word.len {
             let flag = word[i]
-            if flag == 'n' { newline = false; continue }
-            if flag != 'e' && flag != 'E' { handover = true; break }
-            escapes = flag == 'e'
+            if flag == 'n' { next_newline = false; continue }
+            if flag != 'e' && flag != 'E' { valid = false; break }
+            next_escapes = flag == 'e'
         }
-        if handover { break }
+        if !valid { break }
+        newline = next_newline
+        escapes = next_escapes
         first += 1
     }
-    if first > 0 && !handover {
+    if leading_dash && !handover {
         // Count separators and reserve one byte even when the newline is suppressed.
         let size: u64 = 0
         for i in first..args.len() {
@@ -33,7 +42,7 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
         }
     }
     if handover || bkit.switched_off() || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
-        (first > 0 && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
+        (leading_dash && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }
     let out = std.bytes.Bytes.new()
