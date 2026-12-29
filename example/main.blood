@@ -34,7 +34,6 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
     for i in first..args.len() {
         if i > first { out.push_byte(' ') }
         if !escapes { out.push_bytes(args[i]); continue }
-        // Nothing has been written yet. An unsupported escape hands over the original words.
         let word = args[i].view_of()
         let at: u64 = 0
         while at < word.len {
@@ -59,8 +58,18 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
                     }
                     if at == slash + 2 { out.push_byte('\\'); code } else { value }
                 },
-                '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' =>
-                    return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
+                '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' => {
+                    // GNU accepts three octal digits after an optional zero and keeps the low byte.
+                    let limit = if code == '0' { slash + 5 } else { slash + 4 }
+                    let value: u8 = code - '0'
+                    while at < word.len && at < limit {
+                        let digit = word[at]
+                        if digit < '0' || digit > '7' { break }
+                        value = (value << 3) | (digit - '0')
+                        at += 1
+                    }
+                    value
+                },
                 _ => { out.push_byte('\\'); code }
             }
             out.push_byte(byte)

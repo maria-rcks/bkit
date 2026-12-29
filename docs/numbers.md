@@ -1,8 +1,37 @@
 # Echo benchmarks
 
+## Octal escapes with `-e`
+
+The short echo example now consumes up to three octal digits after an optional leading zero and emits the low byte. A lone `\0` emits NUL. With a second exec blocked, all 512 three-digit values with and without the leading zero matched GNU echo 9.7. Tracing `-e 'a\101\c'` showed one native write of `aA`. At `83d9534` the example executed GNU echo before writing.
+
+On December 29, 2026, 120 alternating launches reproduced the loss at 968.7 µs versus 717.0 µs for GNU. Two subsequent trials rotated eight cases and four executables on one Linux x86-64 core, reversing order in the second trial. Each used 20 warmup rounds and 512 measured rounds with fresh processes writing to `/dev/null`. The duplicate was a byte-identical copy of the baseline. Each cell gives median wall time / child CPU time in µs.
+
+| Trial | Arguments | Baseline `83d9534` | Duplicate | Native octal | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | `-e 'a\101\c'` | 1007.2 / 885 | 995.0 / 884 | 310.7 / 230 | 744.8 / 642 |
+| 2 | `-e 'a\101\c'` | 971.2 / 856 | 967.6 / 857.5 | 303.3 / 222 | 709.8 / 619 |
+| 1 | `-e '\0\0777'` | 1005.0 / 881 | 1005.8 / 879.5 | 308.6 / 228 | 747.5 / 645 |
+| 2 | `-e '\0\0777'` | 969.7 / 856 | 981.7 / 866 | 300.2 / 220 | 720.1 / 627 |
+| 1 | `hello world` | 310.7 / 226 | 296.5 / 219.5 | 298.3 / 222 | 738.1 / 647 |
+| 2 | `hello world` | 282.1 / 209.5 | 296.8 / 217 | 292.1 / 218 | 716.9 / 626.5 |
+| 1 | `-e 'a\tb'` | 303.9 / 223 | 300.5 / 221 | 297.1 / 219.5 | 747.4 / 646.5 |
+| 2 | `-e 'a\tb'` | 287.6 / 214 | 297.6 / 219 | 290.8 / 215 | 715.4 / 623 |
+| 1 | `-e '\q\c' end` | 301.7 / 222 | 297.0 / 218.5 | 303.3 / 224 | 741.2 / 646.5 |
+| 2 | `-e '\q\c' end` | 293.6 / 218 | 300.2 / 223 | 296.8 / 220 | 719.7 / 623 |
+| 1 | Disabled `-e 'a\101\c'` | 1010.1 / 889 | 1021.2 / 885.5 | 1028.7 / 892 | 743.7 / 642 |
+| 2 | Disabled `-e 'a\101\c'` | 967.9 / 850 | 963.2 / 851.5 | 970.6 / 853 | 721.9 / 626 |
+| 1 | `-e 'a\x41\c'` | 312.5 / 231 | 299.8 / 223 | 306.7 / 227 | 744.2 / 642.5 |
+| 2 | `-e 'a\x41\c'` | 291.2 / 216 | 302.9 / 224 | 296.8 / 220 | 719.6 / 621 |
+| 1 | `-ne 'x\c'` | 1002.6 / 882 | 1008.1 / 879.5 | 1005.6 / 878 | 743.5 / 641 |
+| 2 | `-ne 'x\c'` | 965.6 / 850 | 963.3 / 846 | 962.1 / 848 | 719.0 / 623 |
+
+Compared with the primary baseline, disabled calls slowed by 1.8% and 0.3%, and the stop control by 0.5% and 1.1%. Mixed flags slowed by 0.3% in trial 1. Plain, tab and hex slowed by 3.5%, 1.1% and 1.9% in trial 2. These last four controls improved in the other trial. The identical baselines differed by up to 5.2%. Disabled and mixed calls still execute the original and cost more than direct GNU.
+
+For `-e 'a\101\c'`, median RSS across 15 snapshots while blocked on a full pipe was 228 KiB, versus 1,468 and 1,448 KiB after handover for the two baseline copies and 1,440 KiB for direct GNU. These are snapshots, not peaks. The example shrank from 205,712 to 205,520 bytes. GNU was 43,432 bytes. BusyBox was unavailable. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Hexadecimal escapes with `-e`
 
-The short echo example consumes one or two hex digits after `\x` within the same operand. With no digits it preserves both characters. Octal before a stop still hands over the whole call before writing. For `-e 'a\x41\c'`, the baseline executed GNU echo. The new build wrote `aA` directly in one write.
+The short echo example consumes one or two hex digits after `\x` within the same operand. With no digits it preserves both characters. At `83d9534`, octal before a stop still handed over the whole call before writing. For `-e 'a\x41\c'`, the baseline executed GNU echo. The new build wrote `aA` directly in one write.
 
 Median wall time in microseconds on December 29, 2026. Two runs on one Linux x86-64 core rotated all cases and binaries, reversing the order in the second run. Each had 20 warmup and 504 measured rounds with fresh processes writing to `/dev/null`.
 
