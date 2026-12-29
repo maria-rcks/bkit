@@ -2,10 +2,10 @@
 namespace becho
 
 pub fn main() -> u8 {
-    provide { bkit.KitSys, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } { echo() }
+    provide { bkit.KitSys, std.os.Libc, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } { echo() }
 }
 
-priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = bkit.words()
     if bkit.switched_off() {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
@@ -49,9 +49,21 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
             if size > 4096 { handover = true; break }
         }
     }
-    if handover || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
-        (leading_dash && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
+    let single = handover && !leading_dash && args.len() == 1
+    if (handover && !single) || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
+        ((leading_dash || single) && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
+    }
+    let bulk: u64 = 0
+    if single {
+        // On Linux x86-64 st_blksize is at byte 56. Only model glibc's
+        // fully buffered 4 KiB case, before touching the output stream.
+        let st = std.sys.zero_stat()
+        let rc = std.os.Libc.fstat(1, mut st) ?? -1
+        if !std.os.linux() || rc != 0 || st.words[7] != 4096 || std.sys.Stdio.is_tty(1) {
+            return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
+        }
+        bulk = args[0].len() / 4096 * 4096
     }
     let out = std.bytes.Bytes.new()
     let stopped = false
@@ -102,19 +114,24 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
     }
     if newline && !stopped { out.push_byte('\n') }
     if out.len() == 0 { return 0 }
-    try { std.sys.Stdio.write_out(out)?; 0 } catch {
-        std.sys.IoError { kind, .. } => {
-            let name = std.os.argv0_bytes() ?? std.bytes.Bytes.new()
-            let start = if std.bytes.rfind_byte(name, '/') is .Some(i) { i + 1 } else { 0 }
-            // GNU echo omits libtool's lt- prefix inside a /.libs/ directory.
-            if start >= 7 && name.len() >= start + 3 && std.bytes.eq(name.view_of()[start - 7..start + 3], b"/.libs/lt-") {
-                start += 3
-            }
-            let message = std.bytes.Bytes.new()
-            message.push_bytes(name.view_of()[start..])
-            message.push_str(": write error: $kind\n")
-            std.sys.Stdio.write_err_bytes(message) ?? ()
-            1
-        }
+    // A failed word write discards its tail. GNU still writes the newline.
+    let failed = bulk > 0 && (try { std.sys.Stdio.write_out(out.view_of()[0..bulk])?; false }
+        catch { std.sys.IoError { .. } => true })
+    let tail = if failed { out.len() - 1 } else { bulk }
+    let reason = try {
+        std.sys.Stdio.write_out(out.view_of()[tail..])?
+        if !failed { return 0 }
+        ""
+    } catch { std.sys.IoError { kind, .. } => ": $kind" }
+    let name = std.os.argv0_bytes() ?? std.bytes.Bytes.new()
+    let start = if std.bytes.rfind_byte(name, '/') is .Some(i) { i + 1 } else { 0 }
+    // GNU echo omits libtool's lt- prefix inside a /.libs/ directory.
+    if start >= 7 && name.len() >= start + 3 && std.bytes.eq(name.view_of()[start - 7..start + 3], b"/.libs/lt-") {
+        start += 3
     }
+    let message = std.bytes.Bytes.new()
+    message.push_bytes(name.view_of()[start..])
+    message.push_str(": write error$reason\n")
+    std.sys.Stdio.write_err_bytes(message) ?? ()
+    1
 }

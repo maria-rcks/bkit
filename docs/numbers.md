@@ -1,10 +1,33 @@
 # Echo benchmarks
 
+## Native writes for one long plain word
+
+On Linux x86-64 with a non-terminal stdout reporting a 4,096-byte block size, the example now writes all complete blocks of one plain word together. It writes the remaining bytes and newline together next. If the first write fails, only the newline is still pending. A successful newline then leaves a generic write error. A failed final write supplies the diagnostic reason. The example never hands over after starting output. Long split calls, leading options, explicit originals and uncertain buffering conditions still use the original.
+
+The 168 comparisons described below matched GNU echo 9.7 on stdout writes, retained bytes, status and stderr with fallback blocked. Another 112 comparisons covered split arguments, `-n`, disabled and POSIX modes, overrides and closed descriptors. The incorrect one-write implementation at `d1dd91b` is excluded from the timing comparison.
+
+Two trials rotated ten cases and four binaries on one Linux x86-64 core, reversing order in the second trial. Each used 20 warmup rounds and 400 measured rounds of fresh processes named `echo` with `LC_ALL=C` and output to `/dev/null`. Cells show median wall / child CPU time in µs. The duplicate was byte-identical to `a745bb0`.
+
+| Trial | Bytes before newline | a745bb0 | Duplicate | Native | GNU |
+|---|---:|---:|---:|---:|---:|
+| 1 | 4095 | 329.2 / 248 | 323.3 / 245 | 325.2 / 248 | 707.7 / 612 |
+| 2 | 4095 | 324.2 / 249 | 333.8 / 255 | 330.8 / 251.5 | 711.3 / 609 |
+| 1 | 4096 | 963.2 / 847.5 | 957.6 / 846 | 336.0 / 254 | 714.1 / 614 |
+| 2 | 4096 | 974.8 / 849 | 965.2 / 849 | 342.3 / 260 | 707.6 / 612 |
+| 1 | 4097 | 960.1 / 844.5 | 955.9 / 845 | 338.0 / 255 | 704.3 / 610 |
+| 2 | 4097 | 969.8 / 852 | 968.9 / 849.5 | 341.4 / 259 | 712.2 / 618 |
+| 1 | 8192 | 987.0 / 860.5 | 986.9 / 861 | 359.5 / 275 | 712.1 / 620.5 |
+| 2 | 8192 | 990.3 / 870 | 1001.0 / 875.5 | 364.1 / 280.5 | 719.6 / 617 |
+
+Short one- and two-word controls moved in both directions. Disabled calls slowed by 0.9–1.1%, split 4,096 by 0–2.0% and `-n` 4,096 by 0.1–1.6%. Overrides moved by +1.7% and −1.7%. Identical copies differed by up to 4.0%. Handover still took 943–988 µs against 700–723 µs for direct GNU.
+
+Median RSS across 15 snapshots while blocked on a full pipe fell from 1,452 KiB to 244 and 252 KiB at 4,096 and 8,192 bytes respectively. GNU used 1,436 and 1,460 KiB. Short native calls stayed at 232 KiB. These snapshots exclude earlier peaks. The example grew from 205,136 to 206,352 bytes. GNU was 43,432 bytes. Rebuild with `kit/build.sh ./echo example becho.main`. Other tools vendoring the shared kit are unaffected.
+
 ## Partial writes with one plain word
 
 At `d1dd91b`, one 4,096-byte or 8,192-byte word passed the ordinary file and full-device checks but failed on a nonblocking pipe with 4,095 bytes free. GNU echo 9.7 attempted the word and newline separately. The word failed and the pipe retained a newline. The example combined both writes and left the first input byte instead. Both exited 1, with different diagnostics.
 
-Injecting an I/O error on write 1 left a newline under GNU and no output under the example. Failing write 2 left the word without its newline under GNU, with status 1. The example issued only one write and exited 0. The 4,096-byte budget now covers single words too. A 4,095-byte word plus newline stays native. Larger calls hand over before writing. Split protections are unchanged.
+Injecting an I/O error on write 1 left a newline under GNU and no output under the example. Failing write 2 left the word without its newline under GNU, with status 1. The example issued only one write and exited 0. At `a745bb0`, the 4,096-byte budget covered single words too. A 4,095-byte word plus newline stayed native. Larger calls handed over before writing. Split protections were unchanged.
 
 Across 12 word lengths from 1 to 12,288 bytes, the baseline differed in 27 of 168 comparisons. The change matched all 168, including retained bytes, status and stderr for ordinary and size-limited files, full devices, regular, nonblocking and broken pipes, and injected faults. Traces blocked fallback for native calls.
 

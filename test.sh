@@ -576,7 +576,9 @@ for length in 4095 4096 4097 8192; do
       split) plain=("${word:0:length/2}" "${right:length/2+1}") ;;
       trailing-empty) plain=("${word:1}" "") ;;
     esac
-    is "plain $layout dispatch at $length bytes" "$(ran "$e" "${plain[@]}")" "$((length >= 4096))"
+    fallback=0
+    if [[ $layout != single && $length -ge 4096 ]]; then fallback=1; fi
+    is "plain $layout dispatch at $length bytes" "$(ran "$e" "${plain[@]}")" "$fallback"
     "$o" "${plain[@]}" > "$t/expected"
     is "plain $layout output at $length bytes" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
     "$o" "${plain[@]}" > /dev/full 2>"$t/expected"
@@ -597,6 +599,10 @@ for length in 4095 4096 4097 8192; do
       done
     fi
   done
+  if [[ $length -ge 4096 ]]; then
+    is "configured long word hands over" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" "$word")" 1
+    is "long -n word hands over" "$(ran "$e" -n "$word")" 1
+  fi
 done
 for length in 4095 4096; do
   printf -v word '%*s' "$length" ''
