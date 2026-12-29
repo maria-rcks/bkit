@@ -1,5 +1,44 @@
 # Echo benchmarks
 
+## Disabled calls
+
+With `BLOOD_TOOLS_OFF=1`, the example now hands the original arguments to GNU echo immediately after collecting them. This skips option parsing and the operand size check. At `8a65e41` and in the new build, tracing `-enZ 'x\c'` showed one exec of the original before any write. The required second executable still costs time. The short call showed **no measurable speedup**.
+
+In 120 alternating launches per case, disabled `-enZ 'x\c'` took 901.9 µs versus 676.1 µs for GNU. A single option containing 65,536 copies of `n` took 1,460.9 µs versus 864.1 µs for GNU. An equal-length group invalid at its first letter took 1,308.5 µs versus 786.2 µs. This suggested that a long scan might be measurable.
+
+Two preliminary trials guarded the option loop with the disabled flag. Against the primary baseline, disabled short calls slowed by 1.2% and 1.1%, while the long group improved by 6.0% and 3.4%. In two shuffled 400-round checks with duplicate builds, short-call medians ranged from 940.0 to 944.9 µs for the baseline and 940.3 to 952.5 µs for the guarded loop. The immediate return below was smaller and avoids testing the flag in the loop.
+
+The final comparison on December 29, 2026 rotated 11 cases and five executables on one Linux x86-64 core, reversing order in trial 2. Each trial used 20 warmup rounds and 352 measured rounds with fresh processes named `echo` writing to `/dev/null`. Cells give median wall time / child CPU time in µs. The duplicate was a byte-identical baseline copy. The long group and 512 separate `-n` options each preceded `end`. The 512 operands were copies of `x` after `-n`.
+
+| Trial | Case | Baseline `8a65e41` | Duplicate | Guarded loop | Immediate return | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|---:|
+| 1 | Disabled `-enZ 'x\c'` | 967.8 / 845.5 | 966.1 / 846.5 | 961.5 / 851 | 967.6 / 847.5 | 727.7 / 620 |
+| 2 | Disabled `-enZ 'x\c'` | 950.6 / 836 | 950.1 / 835 | 954.2 / 839 | 950.9 / 835.5 | 714.4 / 615 |
+| 1 | Disabled `hello world` | 977.2 / 849 | 972.3 / 855.5 | 963.0 / 851.5 | 989.1 / 852 | 727.4 / 628 |
+| 2 | Disabled `hello world` | 962.1 / 843 | 969.1 / 845 | 958.5 / 847.5 | 954.9 / 839.5 | 717.8 / 615 |
+| 1 | Disabled long group | 1618.8 / 1409 | 1556.8 / 1374.5 | 1499.7 / 1322.5 | 1515.0 / 1339.5 | 941.1 / 794.5 |
+| 2 | Disabled long group | 1506.6 / 1343 | 1511.2 / 1346 | 1503.9 / 1330.5 | 1474.2 / 1302 | 916.0 / 789.5 |
+| 1 | Disabled 512 options | 1504.4 / 1307 | 1495.8 / 1303 | 1503.6 / 1300 | 1482.2 / 1301 | 877.4 / 739 |
+| 2 | Disabled 512 options | 1441.7 / 1282.5 | 1463.9 / 1280 | 1429.5 / 1273.5 | 1435.3 / 1278 | 852.8 / 731.5 |
+| 1 | Disabled 512 operands | 1472.4 / 1304 | 1485.2 / 1296 | 1470.6 / 1306 | 1468.6 / 1296.5 | 878.3 / 742.5 |
+| 2 | Disabled 512 operands | 1452.2 / 1279 | 1432.7 / 1282 | 1450.6 / 1280 | 1468.9 / 1280 | 864.1 / 735 |
+| 1 | `hello world` | 313.0 / 232 | 300.0 / 221 | 302.8 / 222 | 311.5 / 230 | 718.7 / 625.5 |
+| 2 | `hello world` | 282.6 / 210 | 285.9 / 211 | 282.3 / 210 | 288.5 / 214 | 708.1 / 615 |
+| 1 | `-enZ 'x\c'` | 294.0 / 216 | 290.9 / 214 | 301.2 / 219 | 296.0 / 216.5 | 716.5 / 628 |
+| 2 | `-enZ 'x\c'` | 283.7 / 210 | 291.2 / 213 | 288.7 / 211.5 | 288.2 / 213 | 711.7 / 617.5 |
+| 1 | `-e -n -E 'x\c'` | 293.3 / 216.5 | 296.5 / 217 | 298.3 / 219 | 296.7 / 218 | 715.6 / 623 |
+| 2 | `-e -n -E 'x\c'` | 283.1 / 212 | 295.4 / 218 | 297.8 / 220 | 291.7 / 217 | 701.2 / 612 |
+| 1 | `-- -n` | 984.2 / 862 | 980.8 / 855 | 976.1 / 854 | 978.3 / 858 | 728.3 / 626.5 |
+| 2 | `-- -n` | 941.8 / 831.5 | 947.4 / 833 | 946.6 / 834.5 | 949.2 / 831.5 | 710.4 / 612 |
+| 1 | Override `-enZ 'x\c'` | 990.7 / 862 | 980.4 / 853.5 | 974.4 / 854 | 987.6 / 860.5 | 729.2 / 626.5 |
+| 2 | Override `-enZ 'x\c'` | 965.6 / 843 | 957.7 / 846.5 | 944.8 / 837 | 954.5 / 841.5 | 714.8 / 617 |
+| 1 | POSIX `-enZ 'x\c'` | 969.9 / 858.5 | 989.7 / 861.5 | 967.7 / 851.5 | 973.1 / 853 | 731.2 / 626 |
+| 2 | POSIX `-enZ 'x\c'` | 951.6 / 836.5 | 944.0 / 836 | 959.6 / 838 | 954.6 / 837 | 713.6 / 613 |
+
+Against the primary baseline the long group improved by 6.4% and 2.2%. The 512 separate options improved by 1.5% and 0.4%. Native malformed groups slowed by 0.7% and 1.6%, native valid groups by 1.2% and 3.0%, and POSIX by 0.3% in both trials. Disabled plain calls slowed by 1.2% in trial 1. In trial 2 disabled 512 operands, native plain and double dash slowed by 1.1%, 2.1% and 0.8%. Duplicate baselines differed by up to 4.4%, so small differences are inconclusive.
+
+For disabled `-enZ 'x\c'`, 15 blocked-write RSS snapshots measured GNU after handover. Medians were 1,440 and 1,432 KiB for the baselines, 1,448 KiB for immediate return and 1,432 KiB for direct GNU. They exclude the wrapper's earlier memory use. The example shrank from 205,392 to 205,008 bytes. The guarded loop was 205,328 bytes and GNU was 43,432 bytes. BusyBox was unavailable. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Invalid short option groups
 
 The example now treats a lone `-` or a malformed single-dash group as the first operand. Earlier valid groups still apply. For example, `-e -nEZ` keeps escape decoding and the newline. The invalid group counts toward the 4,096-byte operand budget even at the start of the call. Double-dash words encountered during option scanning, explicit originals for leading-dash calls, disabled and POSIX modes still hand over before writing.

@@ -7,6 +7,9 @@ pub fn main() -> u8 {
 
 priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
     let args = bkit.words()
+    if bkit.switched_off() {
+        return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
+    }
     let first: u64 = 0
     let newline = true
     let escapes = false
@@ -41,7 +44,7 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
             if size > 4096 { handover = true; break }
         }
     }
-    if handover || bkit.switched_off() || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
+    if handover || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
         (leading_dash && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }

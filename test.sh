@@ -573,6 +573,12 @@ for length in 4095 4096; do
 done
 is "keeps the name it was started under" "$(bash -c 'exec -a some/name "$1" --versio' _ "$e" 2>&1 | head -1)" "$(bash -c 'exec -a some/name "$1" --versio' _ "$o" 2>&1 | head -1)"
 is "BLOOD_TOOLS_OFF=1 turns it off" "$(BLOOD_TOOLS_OFF=1 ran "$e" a)" 1
+for option in -enZ -neE --; do
+  is "disabled $option hands over once" "$(BLOOD_TOOLS_OFF=1 ran "$e" "$option" 'x\c' end)" 1
+  "$o" "$option" 'x\c' end > "$t/expected"
+  is "disabled $option preserves the full call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+done
+is "disabled plain call respects the override" "$(BLOOD_TOOLS_OFF=1 BLOOD_ECHO_ORIGINAL=/usr/bin/printf "$e" %s ok)" ok
 is "BLOOD_TOOLS_OFF=0 doesn't" "$(BLOOD_TOOLS_OFF=0 ran "$e" a)" 0
 is "a closed output is the original's" "$(ran bash -c '"$1" a >&-' _ "$e")" 1
 is "the variable picks the original" "$(BLOOD_ECHO_ORIGINAL=/usr/bin/printf "$e" -- %s x)" x
