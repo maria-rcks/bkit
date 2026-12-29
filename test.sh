@@ -575,6 +575,18 @@ for length in 4095 4096 4097 8192; do
     "$e" "${plain[@]}" > /dev/full 2>"$t/actual"
     is "plain $layout write failure status at $length bytes" "$?" "$expected"
     is "plain $layout write error at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
+    if [[ $layout == split && ( $length == 4096 || $length == 8192 ) ]]; then
+      # GNU can still emit later words after a failed flush. Compare the surviving bytes.
+      for nth in 1 2; do
+        fault="inject=write:error=EIO:when=$nth"
+        strace -qq -e "$fault" -o "$t/log" "$o" "${plain[@]}" > "$t/reference" 2> "$t/expected"
+        is "GNU split write $nth fails at $length bytes" "$?" 1
+        strace -qq -e "$fault" -o "$t/log" "$e" "${plain[@]}" > "$t/out" 2> "$t/actual"
+        is "split write $nth status at $length bytes" "$?" 1
+        is "split write $nth output at $length bytes" "$(cmp "$t/reference" "$t/out"; echo $?)" 0
+        is "split write $nth diagnostic at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
+      done
+    fi
   done
 done
 for length in 4095 4096; do

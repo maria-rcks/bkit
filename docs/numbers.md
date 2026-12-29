@@ -1,5 +1,40 @@
 # Echo benchmarks
 
+## Why large split calls still use GNU echo
+
+With 2,048 bytes, a space and 2,047 bytes, GNU echo 9.7 wrote 4,096 bytes then a newline. The native path in `f43ef47` wrote 4,097 bytes together. On a nonblocking pipe with 4,095 bytes free, GNU's first write failed atomically. The native path emitted one byte before failing. Both exited 1. With a file size limit of 4,095 bytes both wrote the same prefix, but only the native path appended the OS reason to the diagnostic.
+
+With a 4,096-byte first word and a 4,095-byte second word, GNU wrote 4,096 bytes twice and then the newline. Injecting an I/O error on write 1 left the separator, second word and newline (4,097 bytes). Failing write 2 left just the first word (4,096 bytes). Both exited 1. The older native path emitted nothing for the first fault and succeeded with all 8,193 bytes for the second because it issued only one write. Even at the same total length, a trailing empty word changed GNU's full-device diagnostic.
+
+Matching this behavior requires the original's buffering and error handling before any output. Changing the error text cannot recover the correct bytes, and handing over after a partial write could duplicate output. The example keeps the pre-write handover from `b4e4efc`. The regression checks inject both faults and compare status, surviving output and stderr with GNU.
+
+On December 29, 2026, two interleaved trials rotated nine cases and four executables on one Linux x86-64 core, reversing order in trial 2. Each used 20 warmup and 360 measured rounds, fresh processes named `echo`, `LC_ALL=C` and output to `/dev/null`. Cells show median wall time / child CPU time in µs. The duplicate was byte-identical to `b4e4efc`. Lengths include separators and exclude the newline.
+
+| Trial | Case | Native `f43ef47` | Current `b4e4efc` | Duplicate | GNU echo 9.7 |
+|---|---|---:|---:|---:|---:|
+| 1 | Split 4096 | 357.8 / 273 | 984.8 / 870 | 999.2 / 873 | 717.9 / 623 |
+| 2 | Split 4096 | 355.4 / 270 | 1005.8 / 886 | 1016.4 / 880 | 741.3 / 629 |
+| 1 | Split 8192 | 384.1 / 294 | 1027.3 / 905 | 1013.1 / 901 | 731.2 / 631 |
+| 2 | Split 8192 | 384.8 / 299 | 1025.7 / 902.5 | 1050.2 / 905 | 747.8 / 640 |
+| 1 | Trailing empty, 4096 | 343.0 / 261 | 983.8 / 864.5 | 978.9 / 862 | 719.8 / 621.5 |
+| 2 | Trailing empty, 4096 | 337.1 / 254 | 995.1 / 872 | 1001.4 / 873.5 | 729.5 / 631 |
+| 1 | Override to GNU, split 4096 | 362.1 / 274 | 1008.4 / 878 | 1003.3 / 879 | 724.0 / 624.5 |
+| 2 | Override to GNU, split 4096 | 359.5 / 273 | 1011.0 / 877.5 | 1028.2 / 893 | 739.7 / 631.5 |
+| 1 | Split 4095 | 325.8 / 245 | 336.1 / 253 | 324.7 / 246 | 714.7 / 626 |
+| 2 | Split 4095 | 333.1 / 251 | 335.9 / 255.5 | 345.9 / 259 | 730.2 / 628 |
+| 1 | Single 4096 | 334.2 / 254 | 344.7 / 262 | 333.9 / 255 | 717.9 / 624 |
+| 2 | Single 4096 | 333.0 / 251 | 335.3 / 255 | 347.3 / 263 | 738.2 / 637 |
+| 1 | `hello world` | 287.9 / 211 | 301.0 / 220 | 286.9 / 213 | 712.8 / 616 |
+| 2 | `hello world` | 294.0 / 215 | 290.8 / 217 | 300.3 / 221 | 727.6 / 625.5 |
+| 1 | Disabled `hello world` | 956.8 / 841.5 | 961.3 / 839 | 957.4 / 839 | 712.8 / 614.5 |
+| 2 | Disabled `hello world` | 972.7 / 850.5 | 969.9 / 848 | 989.4 / 859.5 | 732.4 / 632 |
+| 1 | `-ne 'x\c'` | 292.9 / 216 | 300.4 / 220 | 290.5 / 215 | 713.6 / 619 |
+| 2 | `-ne 'x\c'` | 292.3 / 215 | 289.0 / 213 | 299.7 / 219 | 717.1 / 622.5 |
+
+The split cases still cost 2.75–2.83× and 2.67× the old native wall time respectively. Trailing empty and override calls cost 2.87–2.95× and 2.79–2.81×. Single 4,096 and split 4,095 slowed by 0.7–3.2%. Plain, disabled and combined controls moved in both directions. Identical copies differed by up to 4.7%.
+
+Median RSS in KiB across 15 blocked-write snapshots for split 4,096 / 8,192 was 244 / 252 for the earlier native path, 1,460 / 1,472 after handover, 1,440 / 1,444 for the duplicate and 1,448 / 1,428 for GNU. Native plain stayed at 232 KiB. Snapshots exclude earlier peaks. The binaries remained 205,008 and 205,072 bytes respectively, versus 43,432 bytes for GNU. BusyBox was unavailable.
+
 ## Plain words and write errors
 
 At `f43ef47`, split plain operands totaling 4,096 or 8,192 bytes including spaces, before the newline, could produce the wrong diagnostic on `/dev/full`. With `argv[0]` set to `echo` and `LC_ALL=C`, both programs exited 1. GNU echo 9.7 printed `echo: write error` while the example added `: No space left on device`. At 4,096 bytes the split case failed during a GNU buffer flush. With one word of the same length, GNU also attempted a separate newline write and reported the OS error. Ordinary files and pipes matched.
