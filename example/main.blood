@@ -41,11 +41,14 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
             let slash = std.bytes.find_byte(word, at, word.len, '\\')
             out.push_bytes(word[at..slash])
             if slash == word.len { break }
-            let code = if slash + 1 < word.len { word[slash + 1] } else { 0u8 }
+            if slash + 1 == word.len { out.push_byte('\\'); break }
+            let code = word[slash + 1]
             let byte: u8 = match code {
                 'a' => 7, 'b' => 8, 'e' => 27, 'f' => 12,
                 'n' => '\n', 'r' => '\r', 't' => '\t', 'v' => 11, '\\' => '\\',
-                _ => return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
+                '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | 'x' | 'c' =>
+                    return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
+                _ => { out.push_byte('\\'); code }
             }
             out.push_byte(byte)
             at = slash + 2

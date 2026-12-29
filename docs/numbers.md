@@ -1,8 +1,29 @@
 # Echo benchmarks
 
+## Unknown escapes and trailing backslashes
+
+GNU echo 9.7 preserves unknown escapes and a backslash at the end of an operand. The short `-e` path now does the same. On `f4aae34`, both cases looked up the original and executed `/usr/bin/echo`. The new trace showed one write and no second exec. Octal, hex and `\c` still hand over the original arguments before any write, even after a decoded tab and an unknown escape.
+
+Median wall time in microseconds on December 29, 2026. Each run rotated the three executables and eight cases together on one Linux x86-64 core, with 20 warmup rounds and 504 measured rounds. The second run reversed the order within each round. Each sample started a fresh process with output to `/dev/null`.
+
+| Arguments | Baseline `f4aae34` | Native literals | GNU echo 9.7 |
+|---|---:|---:|---:|
+| `-e 'a\qb'` | 948.1 / 961.1 | 292.8 / 288.3 | 698.3 / 721.9 |
+| `-e 'last\'` | 935.2 / 960.1 | 293.5 / 285.0 | 694.8 / 713.9 |
+| `hello world` | 290.9 / 287.1 | 283.5 / 290.0 | 696.6 / 715.1 |
+| `-e 'a\tb'` | 287.0 / 285.8 | 280.4 / 290.5 | 698.5 / 726.0 |
+| Disabled `-e 'a\qb'` | 946.9 / 969.6 | 953.7 / 964.8 | 699.1 / 727.9 |
+| `-e 'a\x41b'` | 937.5 / 969.2 | 946.2 / 968.9 | 702.2 / 723.2 |
+| `-e '\q\c' end` | 937.1 / 962.6 | 944.9 / 970.0 | 705.4 / 725.9 |
+| `-e` and one 8,192-byte word | 995.5 / 1,021.1 | 997.9 / 1,025.4 | 726.9 / 753.9 |
+
+For `a\qb`, median child CPU time fell from 828 / 842 µs to 215 / 214 µs. GNU used 608 / 617 µs. Median RSS across 15 snapshots while blocked on a full pipe fell from 1,432 KiB after handover to 232 KiB. GNU used 1,448 KiB directly. The snapshots do not measure peak memory.
+
+The binary grew from 204,240 to 205,200 bytes. The `\c` control slowed by about 0.8% and oversized calls by 0.2–0.4%. Plain, tab, disabled and hex cases moved in both directions. Only the example changed. Rebuild it with `kit/build.sh ./echo example becho.main` to pick up the change.
+
 ## Named escapes with `-e`
 
-The echo example decodes `\a`, `\b`, `\e`, `\f`, `\n`, `\r`, `\t`, `\v` and `\\` in short calls with a single leading `-e`. It buffers the result until all operands are covered. Traces showed one native write for the tab case and no writes before handover for numeric or unknown escapes, a trailing backslash and `\c`.
+The echo example decodes `\a`, `\b`, `\e`, `\f`, `\n`, `\r`, `\t`, `\v` and `\\` in short calls with a single leading `-e`. It buffers the result until all operands are covered. At `f4aae34`, traces showed one native write for the tab case and no writes before handover for numeric or unknown escapes, a trailing backslash and `\c`.
 
 Median wall time in microseconds for two interleaved runs on December 29, 2026, using the same host, build settings and 504-round method as the literal study below.
 

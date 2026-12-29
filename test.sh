@@ -459,7 +459,12 @@ $(printf 'a\tb')"
 is "named escapes and doubled backslashes stay native" "$(ran "$e" -e '\a\b\e\f\n\r\t\v\\' "" "$odd" '\\n' -n)" 0
 "$o" -e '\a\b\e\f\n\r\t\v\\' "" "$odd" '\\n' -n > "$t/expected"
 is "decoded bytes and separators match" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
-for operand in '\q' '\0101' '\x41' 'trailing\'; do
+for operand in '\q' 'trailing\' '\8\9' '\Q\n\q' $'\\\xff'; do
+  is "unknown and trailing escapes stay native" "$(ran "$e" -e 'a\tb' "$operand" end)" 0
+  "$o" -e 'a\tb' "$operand" end > "$t/expected"
+  is "literal backslashes preserve bytes and word boundaries" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+done
+for operand in '\0101' '\101' '\x41' 'a\q\c' '\q\x00'; do
   is "unsupported escape hands over before writing" "$(ran "$e" -e 'a\tb' "$operand" end)" 1
   "$o" -e 'a\tb' "$operand" end > "$t/expected"
   is "fallback preserves the entire call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
