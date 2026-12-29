@@ -44,15 +44,26 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.sys.Env, std.sys.Fs, std.sys.Proce
             if slash + 1 == word.len { out.push_byte('\\'); break }
             let code = word[slash + 1]
             if code == 'c' { newline = false; break }
+            at = slash + 2
             let byte: u8 = match code {
                 'a' => 7, 'b' => 8, 'e' => 27, 'f' => 12,
                 'n' => '\n', 'r' => '\r', 't' => '\t', 'v' => 11, '\\' => '\\',
-                '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' | 'x' =>
+                'x' => {
+                    // Consume up to two hex digits in this word. A bare \x stays literal.
+                    let value: u8 = 0
+                    while at < word.len && at < slash + 4 {
+                        if std.enc.hex_nibble(word[at]) is .Some(digit) {
+                            value = value * 16 + digit
+                            at += 1
+                        } else { break }
+                    }
+                    if at == slash + 2 { out.push_byte('\\'); code } else { value }
+                },
+                '0' | '1' | '2' | '3' | '4' | '5' | '6' | '7' =>
                     return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
                 _ => { out.push_byte('\\'); code }
             }
             out.push_byte(byte)
-            at = slash + 2
         }
         // In escape mode only \c suppresses the newline and all remaining words.
         if !newline { break }

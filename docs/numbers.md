@@ -1,8 +1,29 @@
 # Echo benchmarks
 
+## Hexadecimal escapes with `-e`
+
+The short echo example consumes one or two hex digits after `\x` within the same operand. With no digits it preserves both characters. Octal before a stop still hands over the whole call before writing. For `-e 'a\x41\c'`, the baseline executed GNU echo. The new build wrote `aA` directly in one write.
+
+Median wall time in microseconds on December 29, 2026. Two runs on one Linux x86-64 core rotated all cases and binaries, reversing the order in the second run. Each had 20 warmup and 504 measured rounds with fresh processes writing to `/dev/null`.
+
+| Arguments | Baseline `b48ec8e` | Native hex | GNU echo 9.7 |
+|---|---:|---:|---:|
+| `-e 'a\x41\c'` | 922.1 / 932.5 | 292.3 / 288.7 | 696.7 / 690.1 |
+| `-e '\x00\xff'` | 928.2 / 928.2 | 292.9 / 281.3 | 686.5 / 687.2 |
+| `hello world` | 288.3 / 279.4 | 282.9 / 288.2 | 690.3 / 690.2 |
+| `-e 'a\tb'` | 286.7 / 278.6 | 283.4 / 284.4 | 694.2 / 685.9 |
+| `-e '\q\c' end` | 283.2 / 287.9 | 281.9 / 288.5 | 693.1 / 693.4 |
+| Disabled `-e 'a\x41\c'` | 942.0 / 929.9 | 938.9 / 932.2 | 691.5 / 695.6 |
+| `-e 'a\101\c'` | 932.9 / 927.5 | 935.1 / 931.0 | 695.1 / 700.0 |
+| `-ne 'x\c'` | 935.2 / 921.2 | 926.4 / 928.9 | 693.5 / 695.7 |
+
+For `-e 'a\x41\c'`, median child CPU time fell from 817.5 / 823 µs to 214 / 214 µs. GNU used 603 / 603 µs. Median RSS across 15 snapshots blocked on a full pipe fell from 1,464 KiB after handover to 232 KiB. GNU used 1,444 KiB directly. These snapshots do not measure peak memory. Binary size grew from 205,200 to 205,712 bytes.
+
+Octal handover slowed by 0.2–0.4%. Plain, tab, stop, disabled and mixed flags improved in the first run and slowed by 3.1%, 2.1%, 0.2%, 0.2% and 0.8% respectively in the second. Disabled, octal and mixed flags still cost more than direct GNU. BusyBox was unavailable. Rebuild the example with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Stop output with `\c`
 
-In short calls with a single leading `-e`, the example now stops at `\c` and writes the decoded prefix without a newline. It keeps the space before a stopped operand. Numeric escapes before the stop still require GNU echo. Those after it are ignored. The 4,096-byte input budget still counts all operands, separators and the potential newline.
+In short calls with a single leading `-e`, the example stops at `\c` and writes the decoded prefix without a newline. It keeps the space before a stopped operand. At `b48ec8e`, numeric escapes before the stop still required GNU echo. Those after it were ignored. The 4,096-byte input budget still counts all operands, separators and the potential newline.
 
 For `-e '\q\c' end`, tracing showed a second exec into GNU echo at `6bdb535`. The new build wrote two bytes itself. Median wall times below are in microseconds from two interleaved 504-round runs on December 29, 2026, using the method in the next section.
 

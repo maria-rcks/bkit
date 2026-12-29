@@ -464,7 +464,12 @@ for operand in '\q' 'trailing\' '\8\9' '\Q\n\q' $'\\\xff'; do
   "$o" -e 'a\tb' "$operand" end > "$t/expected"
   is "literal backslashes preserve bytes and word boundaries" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
 done
-for operand in '\0101' '\101' '\x41' '\x41\c' '\q\x00'; do
+for operand in '\x' '\xG' '\xf' '\x41' '\x41\c' '\q\x00' '\xFfa' '\\x41'; do
+  is "hex escapes stay native" "$(ran "$e" -e 'a\tb' "$operand" 41)" 0
+  "$o" -e 'a\tb' "$operand" 41 > "$t/expected"
+  is "hex bytes and operand boundaries match" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
+done
+for operand in '\0101' '\101' '\x00\101' '\x41\0101'; do
   is "unsupported escape hands over before writing" "$(ran "$e" -e 'a\tb' "$operand" end)" 1
   "$o" -e 'a\tb' "$operand" end > "$t/expected"
   is "fallback preserves the entire call" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
@@ -534,7 +539,7 @@ b"
 sed -i 's/Original.new("echo", "BLOOD_ECHO_ORIGINAL")/Original { name: "bkit-echo", variable: "BLOOD_ECHO_ORIGINAL", folders: ["."] }/' example/main.blood || exit 1
 QUICK=1 kit/build.sh "$t/bkit-echo" example becho.main 2>&1 | grep -v "^warning\|emit-ir"
 [ -x "$t/bkit-echo" ] || exit 1
-is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e 'x\x41' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
+is "never starts itself" "$(cd "$t" && timeout 5 ./bkit-echo -e 'x\101' 2>&1; echo $?)" "bkit-echo: the original bkit-echo was not found; set BLOOD_ECHO_ORIGINAL to its absolute path
 127"
 # The copy's override points at itself, so it would otherwise hand back to ./bkit-echo.
 cp "$t/bkit-echo" "$t/copy" || exit 1
