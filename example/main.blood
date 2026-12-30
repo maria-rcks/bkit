@@ -51,8 +51,7 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, 
     }
     let single = handover && ((!leading_dash && args.len() == 1) ||
         (first == 1 && args.len() == 2 && std.bytes.eq(args[0].view_of(), b"-n") && args[1].view_of()[0] != '-'))
-    // A short second word can fill the first word's partial block at most once.
-    let pair = handover && !leading_dash && args.len() == 2 && args[1].len() < 4096
+    let pair = handover && !leading_dash && args.len() == 2
     if (handover && !single && !pair) || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
         ((leading_dash || handover) && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
@@ -124,8 +123,15 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, 
     if pair && out.len() - tail > 4096 {
         let end = tail + 4096
         try {
+            // Flush the block containing the space, then write the second
+            // word's remaining full blocks together, excluding the newline.
             std.sys.Stdio.write_out(out.view_of()[tail..end])?
             tail = end
+            let direct = (out.len() - end - 1) / 4096 * 4096
+            if direct > 0 {
+                std.sys.Stdio.write_out(out.view_of()[end..end + direct])?
+                tail += direct
+            }
         } catch {
             std.sys.IoError { .. } => {
                 failed = true

@@ -1,8 +1,31 @@
 # Echo benchmarks
 
+## Two plain operands with a long second word
+
+At `fd5bb5d`, two 4,096-byte words separated by a space triggered a second exec. The example now flushes the block containing the space, writes all remaining complete blocks of the second word together, then writes its tail and the newline. For words of 4,097 and 16,389 bytes, GNU echo 9.7 issued writes of 4,096, 4,096, 12,288 and 8 bytes. If the first write failed, GNU discarded the first word's remaining byte and started the next block with the space. If the second or third failed, only the newline remained pending.
+
+With fallback blocked, 125 operand pairs passed 25 comparisons each on Linux x86-64. Of those 3,125 comparisons, 2,000 had a second word of at least 4,096 bytes. Retained bytes, status, diagnostics and traced writes to both streams matched GNU, including partial writes, alternating errors, nonblocking and broken pipes, file limits and full devices. Another 420 single-word comparisons and 200 controls passed. The stdout block size, terminal, descriptor, option, override and environment guards still apply.
+
+Two trials rotated 14 cases and four binaries in opposite orders on one core. Each used 20 warmup rounds and 336 measured rounds of fresh processes named `echo` with `LC_ALL=C` and output to `/dev/null`. Cells give median wall / child CPU time in µs. The duplicate was byte-identical to `fd5bb5d`. Lengths below exclude the separating space and newline.
+
+| Operand lengths | Trial | fd5bb5d | Duplicate | Updated | GNU |
+|---|---:|---:|---:|---:|---:|
+| 4096 + 4096 | 1 | 1061.5 / 917.5 | 1053.5 / 915.5 | 379.7 / 290 | 738.1 / 636 |
+| 4096 + 4096 | 2 | 1018.5 / 886 | 1014.2 / 890 | 368.7 / 286 | 724.3 / 624 |
+| 12288 + 12288 | 1 | 1142 / 993.5 | 1142.3 / 991 | 482.3 / 385 | 766 / 661 |
+| 12288 + 12288 | 2 | 1102.1 / 969 | 1093.3 / 967 | 466.6 / 377 | 748.5 / 646 |
+| 4097 + 16389 | 1 | 1129.1 / 970 | 1105.1 / 969.5 | 439.9 / 346 | 760.1 / 655.5 |
+| 4097 + 16389 | 2 | 1071.7 / 950.5 | 1092.6 / 959 | 424.1 / 336 | 747.5 / 645 |
+| 0 + 8192 | 1 | 1032.5 / 906 | 1047 / 907.5 | 362.4 / 274 | 740.7 / 637 |
+| 0 + 8192 | 2 | 1014.7 / 889 | 1021 / 902.5 | 349.1 / 267.5 | 732.6 / 632 |
+
+Previously native splits of 4,095, 4,096 and 8,192 bytes including the space improved in trial 1 and slowed by 0.9%, 0.4% and 1.4% in trial 2. Short plain, disabled and single `-n` controls also moved in both directions, slowing by at most 0.9%. Plain single words slowed by 2.0% at 4,096 in trial 1 and 2.2% at 8,192 in trial 2. Overrides stayed within 1% of baseline. Disabled and override calls still took 1,011–1,049 µs. Identical baseline copies differed by up to 5.3%.
+
+Median RSS over 15 snapshots blocked on a full pipe fell from 1,424 to 276 KiB for two 4,096-byte words and from 1,480 to 324 KiB for two 12,288-byte words. GNU used 1,448 and 1,464 KiB. Earlier native splits stayed at 244, 248 and 276 KiB. Snapshots exclude earlier peaks. The example grew from 207,184 to 207,696 bytes. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Two plain operands with a short second word
 
-At `58c35ff`, two plain operands totaling 4,096 bytes including the space triggered a second exec. The example now handles two plain operands with a second word shorter than 4,096 bytes under the same stdout and environment checks as one long word. After the first word's full blocks, the rest of the first word, space and second word can fill at most one more block. Longer second words still hand over before output.
+At `58c35ff`, two plain operands totaling 4,096 bytes including the space triggered a second exec. Revision `fd5bb5d` handled two plain operands with a second word shorter than 4,096 bytes under the same stdout and environment checks as one long word. After the first word's full blocks, the rest of the first word, space and second word can fill at most one more block. Longer second words still handed over before output at that revision.
 
 The failure cases that motivated `b4e4efc` depend on which operation fills or flushes the buffer. A failed first word leaves the space and second word pending. If the second word triggers a failed flush, GNU echo 9.7 still attempts the newline. If the newline itself triggers that failure, GNU drops it. GNU also writes the diagnostic in separate pieces, so an error on stderr can leave later pieces intact.
 
