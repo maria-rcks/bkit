@@ -571,19 +571,20 @@ $(printf 'a\tb')"
 is "disabled -n goes to the original" "$(BLOOD_TOOLS_OFF=1 ran "$e" -n x)" 1
 is "POSIX -n goes to the original" "$(POSIXLY_CORRECT=1 ran "$e" -n x)" 1
 is "closed output with -n goes to the original" "$(ran bash -c '"$1" -n x >&-' _ "$e")" 1
-for length in 4095 4096 4097 8192; do
+for length in 4095 4096 4097 8192 8193; do
   printf -v word '%*s' "$length" ''
   word=${word// /a}
   right=${word//a/b}
-  for layout in single no-newline split trailing-empty; do
+  for layout in single no-newline split unequal trailing-empty; do
     case "$layout" in
       single) plain=("$word") ;;
       no-newline) plain=(-n "$word") ;;
       split) plain=("${word:0:length/2}" "${right:length/2+1}") ;;
+      unequal) plain=("${word:0:length-4}" bbb) ;;
       trailing-empty) plain=("${word:1}" "") ;;
     esac
     fallback=0
-    if [[ $layout != single && $layout != no-newline && $length -ge 4096 ]]; then fallback=1; fi
+    if [[ $layout == split && ${#plain[1]} -ge 4096 ]]; then fallback=1; fi
     is "plain $layout dispatch at $length bytes" "$(ran "$e" "${plain[@]}")" "$fallback"
     "$o" "${plain[@]}" > "$t/expected"
     is "plain $layout output at $length bytes" "$(cmp "$t/expected" "$t/out"; echo $?)" 0
@@ -592,15 +593,17 @@ for length in 4095 4096 4097 8192; do
     "$e" "${plain[@]}" > /dev/full 2>"$t/actual"
     is "plain $layout write failure status at $length bytes" "$?" "$expected"
     is "plain $layout write error at $length bytes" "$(cmp "$t/expected" "$t/actual"; echo $?)" 0
-    if [[ $length -ge 4096 && $layout != trailing-empty ]]; then
+    if [[ $length -ge 4096 ]]; then
       # GNU can still emit later words or the newline after a failed flush.
-      for nth in 1 2; do
+      for nth in 1 2 3 1+2 2+2; do
         fault="inject=write:error=EIO:when=$nth"
         strace -qq -e "$fault" -o "$t/log" "$o" "${plain[@]}" > "$t/reference" 2> "$t/expected"
         expected=$?
-        status=1
-        if [[ $layout == no-newline && $nth == 2 && $((length % 4096)) == 0 ]]; then status=0; fi
-        is "GNU $layout write $nth status at $length bytes" "$expected" "$status"
+        if [[ $nth == 1 || $nth == 2 ]]; then
+          status=1
+          if [[ $layout == no-newline && $nth == 2 && $((length % 4096)) == 0 ]]; then status=0; fi
+          is "GNU $layout write $nth status at $length bytes" "$expected" "$status"
+        fi
         strace -qq -e "$fault" -o "$t/log" "$e" "${plain[@]}" > "$t/out" 2> "$t/actual"
         is "$layout write $nth status at $length bytes" "$?" "$expected"
         is "$layout write $nth output at $length bytes" "$(cmp "$t/reference" "$t/out"; echo $?)" 0
@@ -610,6 +613,7 @@ for length in 4095 4096 4097 8192; do
   done
   if [[ $length -ge 4096 ]]; then
     is "configured long word hands over" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" "$word")" 1
+    is "configured split hands over" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" "$word" "")" 1
     is "configured long -n word hands over" "$(BLOOD_ECHO_ORIGINAL="$o" ran "$e" -n "$word")" 1
     is "long split -n hands over" "$(ran "$e" -n "$word" "")" 1
   fi

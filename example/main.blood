@@ -51,12 +51,14 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, 
     }
     let single = handover && ((!leading_dash && args.len() == 1) ||
         (first == 1 && args.len() == 2 && std.bytes.eq(args[0].view_of(), b"-n") && args[1].view_of()[0] != '-'))
-    if (handover && !single) || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
-        ((leading_dash || single) && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
+    // A short second word can fill the first word's partial block at most once.
+    let pair = handover && !leading_dash && args.len() == 2 && args[1].len() < 4096
+    if (handover && !single && !pair) || !bkit.streams_open() || std.sys.Env.var("POSIXLY_CORRECT") is .Some(_) ||
+        ((leading_dash || handover) && std.sys.Env.var("BLOOD_ECHO_ORIGINAL") is .Some(_)) {
         return bkit.Original.new("echo", "BLOOD_ECHO_ORIGINAL").run(args)
     }
     let bulk: u64 = 0
-    if single {
+    if single || pair {
         // On Linux x86-64 st_blksize is at byte 56. Only model glibc's
         // fully buffered 4 KiB case, before touching the output stream.
         let st = std.sys.zero_stat()
@@ -115,10 +117,24 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, 
     }
     if newline && !stopped { out.push_byte('\n') }
     if out.len() == 0 { return 0 }
-    // A failed word write discards its tail. Only a requested newline survives.
+    // A failed first word discards its tail, but later operands still run.
     let failed = bulk > 0 && (try { std.sys.Stdio.write_out(out.view_of()[0..bulk])?; false }
         catch { std.sys.IoError { .. } => true })
-    let tail = if !failed { bulk } else if newline { out.len() - 1 } else { out.len() }
+    let tail = if failed { args[first].len() } else { bulk }
+    if pair && out.len() - tail > 4096 {
+        let end = tail + 4096
+        try {
+            std.sys.Stdio.write_out(out.view_of()[tail..end])?
+            tail = end
+        } catch {
+            std.sys.IoError { .. } => {
+                failed = true
+                // If the newline triggered the flush, it failed too. Otherwise
+                // the second word failed and GNU still attempts the newline.
+                tail = if end == out.len() - 1 { out.len() } else { out.len() - 1 }
+            }
+        }
+    }
     let reason = try {
         if tail < out.len() { std.sys.Stdio.write_out(out.view_of()[tail..])? }
         if !failed { return 0 }
@@ -132,7 +148,15 @@ priv fn echo() -> u8 needs { bkit.KitSys, std.os.Libc, std.sys.Env, std.sys.Fs, 
     }
     let message = std.bytes.Bytes.new()
     message.push_bytes(name.view_of()[start..])
-    message.push_str(": write error$reason\n")
+    // GNU attempts each diagnostic fragment even if an earlier one failed.
+    message.push_str(": ")
     std.sys.Stdio.write_err_bytes(message) ?? ()
+    std.sys.Stdio.write_err_bytes(b"write error") ?? ()
+    if reason != "" {
+        message.clear()
+        message.push_str(reason)
+        std.sys.Stdio.write_err_bytes(message) ?? ()
+    }
+    std.sys.Stdio.write_err_bytes(b"\n") ?? ()
     1
 }

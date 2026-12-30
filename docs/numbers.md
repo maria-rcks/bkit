@@ -1,5 +1,32 @@
 # Echo benchmarks
 
+## Two plain operands with a short second word
+
+At `58c35ff`, two plain operands totaling 4,096 bytes including the space triggered a second exec. The example now handles two plain operands with a second word shorter than 4,096 bytes under the same stdout and environment checks as one long word. After the first word's full blocks, the rest of the first word, space and second word can fill at most one more block. Longer second words still hand over before output.
+
+The failure cases that motivated `b4e4efc` depend on which operation fills or flushes the buffer. A failed first word leaves the space and second word pending. If the second word triggers a failed flush, GNU echo 9.7 still attempts the newline. If the newline itself triggers that failure, GNU drops it. GNU also writes the diagnostic in separate pieces, so an error on stderr can leave later pieces intact.
+
+All 1,962 comparisons across 109 pairs matched GNU on retained bytes, exit status, diagnostics and stdout and stderr writes. Traces blocked fallback in 1,062 native cases and verified handover in 900 others. Cases included empty and unequal operands, ordinary and size-limited files, full devices, broken and nonblocking pipes, failures on writes 1–3 and alternating write errors. Another 420 single-word cases and 135 dispatch and descriptor controls passed.
+
+Two trials rotated 14 cases and four executables in opposite orders on one Linux x86-64 core. Each used 20 warmup rounds and 336 measured rounds of fresh processes named `echo`, with `LC_ALL=C` and output to `/dev/null`. Cells give median wall / child CPU time in µs. The duplicate was byte-identical to `58c35ff`. Lengths include the space and exclude the newline. The first word held half the total, rounded down.
+
+| Bytes | Trial | 58c35ff | Duplicate | Updated | GNU |
+|---|---:|---:|---:|---:|---:|
+| 4095 | 1 | 341.9 / 258.5 | 337.8 / 254 | 336.1 / 254 | 742.1 / 637.5 |
+| 4095 | 2 | 319.2 / 243 | 333.6 / 253 | 323.2 / 245 | 720.3 / 615 |
+| 4096 | 1 | 1005.2 / 888 | 1016.3 / 883.5 | 362.5 / 275 | 731.2 / 627.5 |
+| 4096 | 2 | 969 / 858 | 988 / 863 | 348.8 / 265 | 720.5 / 619 |
+| 4097 | 1 | 1003.6 / 878.5 | 1000.2 / 880 | 360.6 / 273.5 | 738 / 633 |
+| 4097 | 2 | 976.8 / 858 | 983.2 / 864.5 | 349.3 / 266 | 730.3 / 623.5 |
+| 8192 | 1 | 1033.8 / 902 | 1032.9 / 900 | 380.9 / 293.5 | 736.7 / 633.5 |
+| 8192 | 2 | 1006.9 / 883 | 1011.3 / 889 | 374.9 / 292.5 | 727.3 / 626 |
+| 8193 | 1 | 1022.6 / 893 | 1034.9 / 898 | 1040.1 / 904.5 | 732.6 / 633 |
+| 8193 | 2 | 1004.1 / 878.5 | 1002.6 / 882.5 | 997 / 883.5 | 715.1 / 618 |
+
+At 4,096 bytes, a three-byte second word took 339–358 µs and a trailing empty word took 338–353 µs. The 8,193-byte split still handed over, moving by +1.7% and −0.7%. Override calls moved by +1.4% and −0.1%, disabled by −0.8% and +0.2%. Short plain and single `-n` calls improved in both trials. Plain single words of 4,096 and 8,192 bytes improved in trial 1 and slowed by 2.4% and 1.2% in trial 2. The 4,095-byte split slowed by 1.3% in trial 2. Identical copies differed by up to 4.5%.
+
+Median RSS over 15 snapshots blocked on a full pipe fell from 1,468 to 248 KiB at 4,096 bytes and from 1,452 to 276 KiB at 8,192. GNU used 1,444 and 1,456 KiB. These snapshots exclude earlier peaks. The binary grew from 206,736 to 207,184 bytes. Rebuild with `kit/build.sh ./echo example becho.main`. The shared kit is unchanged.
+
 ## Moving argument buffers into the shared kit
 
 With `BLOOD_TOOLS_OFF=1`, two 160-round checks of `echo hello world` gave 974.9 and 955.2 µs at `6e013b6` versus 961.5 and 980.6 µs at `c18495d`. The difference changed direction. Direct GNU echo 9.7 took 713.9 and 727.4 µs. Disabled calls still need a second exec.
