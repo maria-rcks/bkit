@@ -4,7 +4,7 @@
 #   build.sh OUT FOLDER ENTRY      for example: kit/build.sh ./bed . bed.main
 #   KEEP_CACHE=1   keeps Blood's block cache. Needed with threads: musl's allocator has one lock.
 #   QUICK=1        links without LTO, for trying things out
-# Needs Blood 0.0.22 or 0.0.23, clang 16 or newer, lld and musl-dev (musl-tools on Ubuntu). A package with C
+# Needs Blood 0.0.28, clang 16 or newer, lld and musl-dev (musl-tools on Ubuntu). A package with C
 # sources isn't supported.
 set -eu
 [ $# -eq 3 ] || { sed -n '4,6p' "$0" >&2; exit 2; }
@@ -18,7 +18,7 @@ sed -i '/^@llvm.global_ctors = /d' "$w"/ir/*.ll
 # Blood's block cache reads /proc/self/environ and maps 2 MiB before the first allocation. Start with
 # it settled as BLOOD_RT_NOCACHE=1 would leave it (0x80000000 | 0x20000000), so blocks are malloc's.
 if [ -z "${KEEP_CACHE:-}" ]; then
-  # Both runtimes read the flags at tls_get(0). Check the offset and masks before changing that word.
+  # The runtime reads the flags at tls_get(0). Check the offset and masks before changing that word.
   moved() { echo "the runtime's thread state moved; check build.sh" >&2; exit 1; }
   awk '
     /^define hidden .*@blood\$std\.rt\.rt_sanitize_flags\$/, /^}/ {
@@ -30,14 +30,9 @@ if [ -z "${KEEP_CACHE:-}" ]; then
     }
     END { exit !(flags == 1 && ready == 1 && nocache == 1) }
   ' "$w"/ir/*-shard_std_*.ll || moved
-  # Use 0.0.22's 512-byte layout for both. Only 0.0.22 starts with bit 32 set.
   tls='@__blood_rt_tls = hidden thread_local(initialexec) global'
-  case $(grep -h '^@__blood_rt_tls = ' "$w"/ir/*-rt.ll) in
-    "$tls { i64, [63 x i64] } { i64 4294967296, [63 x i64] zeroinitializer }, align 16") initial=4294967296 ;;
-    "$tls [512 x i8] zeroinitializer, align 16") initial=0 ;;
-    *) moved ;;
-  esac
-  flags=$((initial | 0x80000000 | 0x20000000))
+  [ "$(grep -h '^@__blood_rt_tls = ' "$w"/ir/*-rt.ll)" = "$tls [512 x i8] zeroinitializer, align 16" ] || moved
+  flags=$((0x80000000 | 0x20000000))
   sed -i "/^@__blood_rt_tls = /c\\$tls { i64, [63 x i64] } { i64 $flags, [63 x i64] zeroinitializer }, align 16" "$w"/ir/*-rt.ll
 fi
 mkdir "$w/o"

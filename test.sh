@@ -11,6 +11,7 @@ trap 'rm -rf "$t"' EXIT
 (
   set -e
   unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY
+  t=$t/copying; mkdir "$t"  # the checks below use some of the same names
   export HOME="$t" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
   mkdir "$t/release" "$t/tool repo" "$t/bin"
   cp copy.sh "$t/release/"

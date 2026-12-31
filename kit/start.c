@@ -1,5 +1,5 @@
 /* Minimal baseline x86-64 CPUID/XGETBV probe for kit/start/start.blood.
-   Blood 0.0.22 has no user inline asm, no AVX2 std.cpu check, and no extern globals. */
+   Blood 0.0.28 has no user inline asm, no AVX2 std.cpu check, and no extern globals. */
 static void cpuid(unsigned leaf, unsigned *b, unsigned *c) {
   unsigned a = leaf, d;
   *c = 0;

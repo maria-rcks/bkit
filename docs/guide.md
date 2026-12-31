@@ -68,10 +68,8 @@ Set `KEEP_CACHE=1` for a tool with threads, because musl's allocator is slow the
 
 The script sets the cache flags in the first word of Blood's thread state. It stops if the layout or flags change.
 
-You need Blood 0.0.22 or 0.0.23, clang 16 or newer, lld, and musl's development files (`musl-tools` on Debian and Ubuntu). A Mac needs only clang.
-
-The example workspace pins Blood 0.0.22. To use a local 0.0.23 compiler, run `BLOOD_TOOLCHAIN=local kit/build.sh ./echo example becho.main`.
+You need Blood 0.0.28, clang 16 or newer, lld, and musl's development files (`musl-tools` on Debian and Ubuntu). A Mac needs only clang.
 
 ## Test
 
-Run `./test.sh` as a regular user on Linux with the build prerequisites and `strace` available. With a local Blood 0.0.23 compiler, use `BLOOD_TOOLCHAIN=local ./test.sh`. The script builds a temporary copy under `$TMPDIR` (default `/tmp`). For the self-reference check, the copy searches only its working directory, which contains the test binary. Nothing is installed. The script removes its temporary directory on exit.
+Run `./test.sh` as a regular user on Linux with the build prerequisites and `strace` available. The script builds a temporary copy under `$TMPDIR` (default `/tmp`). For the self-reference check, the copy searches only its working directory, which contains the test binary. Nothing is installed. The script removes its temporary directory on exit.
