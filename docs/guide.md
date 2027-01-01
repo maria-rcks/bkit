@@ -68,7 +68,7 @@ Set `KEEP_CACHE=1` for a tool with threads, because musl's allocator is slow the
 
 The script sets the cache flags in the first word of Blood's thread state. It stops if the layout or flags change.
 
-You need Blood 0.0.28, clang 16 or newer, lld, and musl's development files (`musl-tools` on Debian and Ubuntu). A Mac needs only clang.
+You need Blood 0.0.30, clang 16 or newer, lld, and musl's development files (`musl-tools` on Debian and Ubuntu). A Mac needs only clang.
 
 ## Test
 
